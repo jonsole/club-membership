@@ -181,9 +181,11 @@ Importer behaviour worth knowing:
   the account's other Pages sites. Check this suits the club's privacy notice.
   It needs a connection (no offline use), and each save is a commit, hence the
   5 second autosave delay.
-- **GitHub Pages:** discussed but not set up. Pages sites are public, but they
-  would only serve the code; member data stays in the local folder. On a free
-  personal account the repository would need GitHub Pro, or to be made public.
+- **GitHub Pages:** live at https://jonsole.github.io/club-membership/ (served
+  from `main`, root; every push to `main` redeploys). Only the code is public;
+  member data stays in the separate private, encrypted data repository. There
+  is a phone layout (`@media (max-width: 720px)` at the end of `css/style.css`).
+  On a phone use GitHub storage; folder storage needs Chrome/Edge on a computer.
 
 ## Suggested next steps
 
