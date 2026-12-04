@@ -9,6 +9,7 @@
   const I = window.ClubImporter;
   const S = window.ClubStorage;
   const G = window.ClubGitHub;
+  const K = window.ClubCrypto;
 
   const state = {
     data: null,
@@ -21,6 +22,7 @@
     saveTimer: null,
     lastSaved: null,
     saveError: null,
+    cryptor: null, // set when the data files are encrypted; holds the key for this session
     saveConflict: false, // the save failed because someone else saved to GitHub first
     memberSort: { key: 'name', dir: 1 },
     paymentSort: { key: 'date', dir: -1 },
@@ -201,7 +203,7 @@
     updateSaveStatus();
     const v = state.version;
     try {
-      await state.store.save(C.serialise(state.data));
+      await state.store.save(await filesToSave());
       state.savedVersion = v;
       state.lastSaved = new Date();
       state.saveError = null;
@@ -215,14 +217,27 @@
     if (isDirty() && autosaveDelay() != null && !state.saveError) state.saveTimer = setTimeout(saveNow, autosaveDelay());
   }
 
+  /** The files as they will be written: members and payments encrypted when encryption is on. */
+  async function filesToSave() {
+    const files = C.serialise(state.data);
+    if (state.store.kind === 'github' && !state.cryptor) {
+      throw new Error('Data kept in GitHub must be encrypted. Set a passphrase in Settings first.');
+    }
+    if (state.cryptor) {
+      for (const name of ['members.json', 'payments.json']) {
+        files[name] = JSON.stringify(await state.cryptor.seal(name, files[name]), null, 2) + '\n';
+      }
+    }
+    return files;
+  }
+
   /** After a conflict: throw away unsaved changes and load what is on GitHub now. */
   async function reloadFromGitHub() {
     if (!confirm('Reload from GitHub? Changes made here that have not been saved will be lost.')) return;
     clearTimeout(state.saveTimer);
     try {
       const { raw, found } = await state.store.load();
-      openData(state.store, raw, found);
-      toast('Reloaded the latest data from GitHub.');
+      if (await openLoaded(state.store, raw, found, state.cryptor)) toast('Reloaded the latest data from GitHub.');
     } catch (e) {
       state.saveError = e.message;
       updateSaveStatus();
@@ -295,6 +310,7 @@
     if ((kind === 'files' || kind === 'github') && isDirty() &&
       !confirm(`You have changes that have not been ${kind === 'files' ? 'downloaded' : 'saved to GitHub'}. Close anyway?`)) return;
     clearTimeout(state.saveTimer);
+    state.cryptor = null;
     state.data = null;
     state.store = null;
     renderStart();
@@ -393,7 +409,7 @@
     try {
       const { raw, found } = await store.load();
       rememberGitHub(store.config);
-      openData(store, raw, found);
+      await openLoaded(store, raw, found);
     } catch (e) {
       renderStart('Could not open the GitHub repository: ' + e.message);
     }
@@ -414,7 +430,7 @@
     try {
       if (!(await store.permit())) { renderStart('Permission to use the folder was not given.'); return; }
       const { raw, found } = await store.load();
-      openData(store, raw, found);
+      await openLoaded(store, raw, found);
     } catch (e) {
       renderStart('Could not read the data folder: ' + e.message);
     }
@@ -423,19 +439,138 @@
   async function openFiles(files) {
     try {
       const { raw, found } = await S.FileStore.load(files);
-      openData(new S.FileStore(), raw, found);
+      await openLoaded(new S.FileStore(), raw, found);
     } catch (e) {
       renderStart(e.message);
     }
   }
 
   function openSample() {
+    state.cryptor = null;
     state.store = new S.MemoryStore();
     state.data = window.ClubSample.build();
     startApp('members');
   }
 
-  function openData(store, raw, found) {
+  /** Ask for the passphrase; resolves to the text entered, or null if cancelled. */
+  function askPassphrase(message) {
+    return new Promise((resolve) => {
+      let answer = null;
+      const dlg = openDialog((close) => {
+        const input = h('input', { type: 'password', autocomplete: 'current-password', style: 'width:100%' });
+        const submit = () => { answer = input.value; close(); };
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+        setTimeout(() => input.focus(), 0);
+        return dialogFrame('Enter the passphrase', [
+          message ? h('div', { class: 'error-box' }, message) : null,
+          h('p', null, 'The data files are encrypted. Enter the passphrase to open them.'),
+          input,
+        ], [
+          h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
+          h('button', { type: 'button', class: 'btn primary', onclick: submit }, 'Unlock'),
+        ]);
+      });
+      dlg.addEventListener('close', () => resolve(answer));
+    });
+  }
+
+  /**
+   * Decrypt any encrypted files in what the store loaded, asking for the
+   * passphrase (again if it is wrong). Returns { raw, cryptor } with plain
+   * data, or null if the person cancelled. `existing` is a key already in hand.
+   */
+  async function unlock(raw, existing) {
+    const names = ['members', 'payments'].filter((k) => K.isEncrypted(raw[k]));
+    if (!names.length) return { raw, cryptor: null };
+    let cryptor = existing && existing.matches(raw[names[0]]) ? existing : null;
+    let message = '';
+    for (;;) {
+      if (!cryptor) {
+        const pass = await askPassphrase(message);
+        if (pass == null) return null;
+        toast('Unlocking…');
+        cryptor = await K.Cryptor.forEnvelope(pass, raw[names[0]]);
+      }
+      try {
+        const plain = Object.assign({}, raw);
+        for (const k of names) plain[k] = JSON.parse(await cryptor.open(k + '.json', raw[k]));
+        return { raw: plain, cryptor };
+      } catch (e) {
+        if (!(e instanceof K.WrongPassphrase)) throw e;
+        cryptor = null;
+        message = e.message;
+      }
+    }
+  }
+
+  /** Ask for a new passphrase twice. Resolves to it, or null if cancelled. */
+  function askNewPassphrase(title, intro) {
+    return new Promise((resolve) => {
+      let answer = null;
+      const dlg = openDialog((close) => {
+        const err = h('div');
+        const one = h('input', { type: 'password', autocomplete: 'new-password', style: 'width:100%' });
+        const two = h('input', { type: 'password', autocomplete: 'new-password', style: 'width:100%' });
+        const sure = h('input', { type: 'checkbox' });
+        const go = () => {
+          clear(err);
+          const problem = one.value.length < 8 ? 'Use at least 8 characters. A few random words make a good passphrase.'
+            : one.value !== two.value ? 'The two passphrases do not match.'
+              : !sure.checked ? 'Tick the box to confirm you understand.' : '';
+          if (problem) { err.append(h('div', { class: 'error-box' }, problem)); return; }
+          answer = one.value;
+          close();
+        };
+        setTimeout(() => one.focus(), 0);
+        return dialogFrame(title, [err, h('p', null, intro),
+          h('div', { class: 'fields' }, h('label', { class: 'wide' }, 'Passphrase', one), h('label', { class: 'wide' }, 'Type it again', two)),
+          h('div', { class: 'notice' },
+            h('strong', null, 'If you lose this passphrase the data cannot be recovered. '),
+            'Keep it somewhere safe, such as a password manager, and keep an unencrypted export (Members → Export CSV) in a safe place.'),
+          h('label', { class: 'checks' }, sure, ' I understand')],
+        [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
+          h('button', { type: 'button', class: 'btn primary', onclick: go }, 'Use this passphrase')]);
+      });
+      dlg.addEventListener('close', () => resolve(answer));
+    });
+  }
+
+  /**
+   * Unlock if needed, then open the data. Data kept in GitHub is always
+   * encrypted: a repository with plain files, or a new one, asks for a
+   * passphrase first and is saved encrypted straight away. Returns false if
+   * it was not opened.
+   */
+  async function openLoaded(store, raw, found, existing) {
+    const github = store.kind === 'github';
+    if (!github && ['members', 'payments'].some((k) => K.isEncrypted(raw[k]))) {
+      if (!state.data) renderStart('These files are encrypted, and encryption is only supported for data kept in GitHub. Open them from the GitHub repository instead.');
+      return false;
+    }
+    const opened = await unlock(raw, existing);
+    if (!opened) {
+      if (!state.data) renderStart('Not opened: the passphrase is needed to read the encrypted files.');
+      return false;
+    }
+    let cryptor = opened.cryptor;
+    const plain = github && found ? ['members', 'payments'].filter((k) => raw[k] && !K.isEncrypted(raw[k])) : [];
+    if (github && !cryptor) {
+      const pass = await askNewPassphrase('Choose a passphrase',
+        found ? 'The data in this GitHub repository is not encrypted. Data kept in GitHub is always encrypted, so choose a passphrase. The files are saved encrypted straight away.'
+          : 'Data kept in GitHub is always encrypted. Choose a passphrase for this new set of data. You enter it each time you open the data.');
+      if (pass == null) {
+        if (!state.data) renderStart('Not opened: data kept in GitHub must be encrypted, so a passphrase is needed.');
+        return false;
+      }
+      toast('Encrypting…');
+      cryptor = await K.Cryptor.create(pass);
+    }
+    openData(store, opened.raw, found, cryptor);
+    if (plain.length) changed(); // write the plain files back encrypted at once
+    return true;
+  }
+
+  function openData(store, raw, found, cryptor) {
     let data;
     try {
       data = C.normaliseData(raw);
@@ -444,6 +579,7 @@
       return;
     }
     state.store = store;
+    state.cryptor = cryptor || null;
     state.data = data;
     state.version = state.savedVersion = 0;
     state.lastSaved = null;
@@ -495,6 +631,9 @@
 
   const anyOf = (list, v) => !list.length || list.includes(v);
 
+  /** A member as they stand for the selected year (a junior who is 18 by 1 January counts as a senior). */
+  const asOf = (m) => C.forYear(m, state.year, st());
+
   /** A column header that sorts on click (or Enter). `sort` is { key, dir }, edited in place. */
   function sortTh(label, key, sort, redraw, cls) {
     const active = sort.key === key;
@@ -513,8 +652,8 @@
   const DUES_ORDER = { unpaid: 0, part: 1, paid: 2, nofee: 3 };
   const MEMBER_SORT = {
     name: null, // by surname, handled by the tie-break
-    type: ({ m }) => C.typeName(m.type, st()),
-    indoor: ({ m }) => m.indoor,
+    type: ({ m }) => C.typeName(asOf(m).type, st()),
+    indoor: ({ m }) => asOf(m).indoor,
     club: ({ dues }) => dues.club.due - dues.club.paid,
     indoorSub: ({ dues }) => dues.indoor.due - dues.indoor.paid,
     dues: ({ dues }) => DUES_ORDER[dues.status],
@@ -532,8 +671,9 @@
     const rows = [];
     for (const m of state.data.members) {
       if (!anyOf(f.status, m.status || 'current')) continue;
-      if (!anyOf(f.type, m.type || '')) continue;
-      if (!anyOf(f.indoor, m.indoor || '')) continue;
+      const now = asOf(m);
+      if (!anyOf(f.type, now.type || '')) continue;
+      if (!anyOf(f.indoor, now.indoor || '')) continue;
       if (!anyOf(f.bmfa, C.bmfaState(m, today, end))) continue;
       if (q) {
         const hay = C.norm([m.surname, m.initials, m.firstName, m.email, m.phone, m.bmfaNumber, m.address, m.notes, m.parentName].join(' '));
@@ -574,7 +714,7 @@
     const set = new Set();
     for (const m of members) {
       if (m.email) set.add(m.email);
-      if (withParents !== false && m.type === 'J' && m.parentEmail) set.add(m.parentEmail);
+      if (withParents !== false && asOf(m).type === 'J' && m.parentEmail) set.add(m.parentEmail);
     }
     return [...set].join('; ');
   }
@@ -596,8 +736,8 @@
       const bmfaLate = m.status === 'current' && (!m.bmfaExpires || m.bmfaExpires < end);
       tbody.append(h('tr', { class: 'clickable', onclick: () => openMember(m) },
         h('td', null, h('strong', null, memberLabel(m))),
-        h('td', null, C.typeName(m.type, st())),
-        h('td', null, m.indoor || ''),
+        h('td', null, C.typeName(asOf(m).type, st()), asOf(m) !== m ? h('span', { class: 'muted small', title: 'Turns 18 by 1 January, so pays as a senior this year' }, ' (was junior)') : null),
+        h('td', null, asOf(m).indoor || ''),
         subCell(dues.club),
         subCell(dues.indoor),
         h('td', null, badge(dues.status)),
@@ -656,6 +796,9 @@
       const err = h('div');
       const sections = MEMBER_FORM.map(([title, fields]) =>
         h('fieldset', null, h('legend', null, title), h('div', { class: 'fields' }, fields.map((f) => memberField(draft, f)))));
+      const seniorYear = C.seniorFromYear(draft, st());
+      const ageNote = seniorYear == null ? null : h('p', { class: 'notice' },
+        `Turns 18 by 1 January ${seniorYear}, so counts as a senior from membership year ${yearText(seniorYear)}, paying the senior club sub and the indoor sub (an indoor setting of Free is treated as Y). The record stays as a junior, so earlier years are unchanged.`);
       const extras = [];
       if (draft.extra && Object.keys(draft.extra).length) {
         extras.push(h('fieldset', null, h('legend', null, 'Other columns from the spreadsheet'),
@@ -704,7 +847,7 @@
       };
 
       return dialogFrame(isNew ? 'Add member' : memberLabel(member),
-        [err, pay, sections, extras],
+        [err, ageNote, pay, sections, extras],
         [
           isNew ? null : h('button', { type: 'button', class: 'btn danger left', onclick: del }, 'Delete'),
           h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
@@ -980,8 +1123,8 @@
       h('strong', null, 'Email lists:'),
       h('button', { class: 'btn', onclick: () => copyText(emailsOf(current), 'all current members’ emails (and juniors’ parents)') }, 'All current members'),
       h('button', { class: 'btn', onclick: () => copyText(emailsOf(r.owing.map((o) => o.member)), 'emails of members who owe subs') }, 'Members owing subs'),
-      h('button', { class: 'btn', onclick: () => copyText(emailsOf(current.filter((m) => m.indoor === 'Y' || m.indoor === 'Free')), 'indoor flyers’ emails') }, 'Indoor flyers'),
-      h('button', { class: 'btn', onclick: () => copyText(current.filter((m) => m.type === 'J').map((m) => m.parentEmail).filter(Boolean).join('; '), 'juniors’ parents’ emails') }, 'Juniors’ parents'),
+      h('button', { class: 'btn', onclick: () => copyText(emailsOf(current.filter((m) => ['Y', 'Free'].includes(asOf(m).indoor))), 'indoor flyers’ emails') }, 'Indoor flyers'),
+      h('button', { class: 'btn', onclick: () => copyText(current.filter((m) => asOf(m).type === 'J').map((m) => m.parentEmail).filter(Boolean).join('; '), 'juniors’ parents’ emails') }, 'Juniors’ parents'),
       h('button', { class: 'btn', onclick: () => window.print() }, 'Print')));
 
     const grid = h('div', { class: 'grid2' });
@@ -993,8 +1136,8 @@
         h('button', { class: 'btn', onclick: () => exportCSV(`owing-${safeName(yearText(state.year))}.csv`, C.membersCSV(r.owing.map((o) => o.member), state.data, state.year)) }, 'Export CSV')),
       r.owing.length ? simpleTable([['Member'], ['Type'], ['Due', 1], ['Paid', 1], ['Owes', 1], ['Email']],
         r.owing.map(({ member: m, dues: d }) => h('tr', { class: 'clickable', onclick: () => openMember(m) },
-          h('td', null, memberLabel(m)), h('td', null, m.type || ''), h('td', { class: 'num' }, money(d.due)), h('td', { class: 'num' }, money(d.paid)),
-          h('td', { class: 'num flag-bad' }, money(d.outstanding)), h('td', { class: 'small' }, m.email || (m.type === 'J' ? m.parentEmail || '' : '')))),
+          h('td', null, memberLabel(m)), h('td', null, asOf(m).type || ''), h('td', { class: 'num' }, money(d.due)), h('td', { class: 'num' }, money(d.paid)),
+          h('td', { class: 'num flag-bad' }, money(d.outstanding)), h('td', { class: 'small' }, m.email || (asOf(m).type === 'J' ? m.parentEmail || '' : '')))),
         h('tr', null, h('td', { colspan: 4 }, 'Total'), h('td', { class: 'num' }, money(r.outstanding)), h('td')))
         : h('p', { class: 'muted' }, 'Everyone has paid.')));
 
@@ -1223,6 +1366,23 @@
 
   const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+  /** Encryption is always on for GitHub storage; here you can change the passphrase. */
+  function encryptionPanel(refresh) {
+    if (!K || !state.store || state.store.kind !== 'github') return null;
+    const change = async () => {
+      const pass = await askNewPassphrase('Change passphrase', 'Choose a new passphrase. The files are re-encrypted with it the next time they save, and you will need the new one from then on.');
+      if (pass == null) return;
+      toast('Encrypting…');
+      state.cryptor = await K.Cryptor.create(pass);
+      changed();
+      refresh();
+      toast('Passphrase changed. The files are being saved with it.');
+    };
+    return h('div', { class: 'panel' }, h('h3', null, 'Data encryption'),
+      h('p', null, '🔒 Always on for data kept in GitHub. Members and payments are encrypted with your passphrase before they are saved, and you enter it each time you open the data.'),
+      h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: change }, 'Change passphrase…')));
+  }
+
   function renderSettings() {
     const draft = JSON.parse(JSON.stringify(st()));
     const err = h('div');
@@ -1237,6 +1397,8 @@
           h('label', null, 'Dates in imported files', select([['DMY', 'Day/month/year (UK)'], ['MDY', 'Month/day/year (US)']], draft.dateOrder, (v) => { draft.dateOrder = v; })),
           h('label', { class: 'wide' }, 'Payment methods (one per line)',
             h('textarea', { rows: 3, value: (draft.paymentMethods || []).join('\n'), oninput: (e) => { draft.paymentMethods = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean); } })))));
+
+      main.append(encryptionPanel(rerender));
 
       // Membership types
       main.append(h('div', { class: 'panel' }, h('h3', null, 'Membership types'),

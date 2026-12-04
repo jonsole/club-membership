@@ -16,6 +16,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 const { membershipBook, paymentsBook } = require('../test/fixtures.js');
 const { fakeGitHub } = require('../test/fakegithub.js');
+const { Cryptor } = require('../js/crypto.js');
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
@@ -117,11 +118,11 @@ async function sampleData(browser, url, errors) {
   await page.context().close();
 }
 
-async function githubMode(browser, url, errors) {
-  // A new repository has no data files yet, so GitHub answers 404 three times; the browser logs each one.
-  const ghErrors = [];
-  const gh = fakeGitHub({ owner: 'club', repo: 'data', token: 'tok-123', files: { 'README.md': 'Made-up club data' } });
-  const page = await newPage(browser, url, ghErrors, false, async (p) => {
+const PASS = 'correct horse battery';
+
+/** Route api.github.com on a page to an in-memory fake repository. */
+function routeGitHub(gh) {
+  return async (p) => {
     await p.route('https://api.github.com/**', async (route) => {
       const req = route.request();
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
@@ -129,12 +130,43 @@ async function githubMode(browser, url, errors) {
       const r = gh.handle(req.method(), req.url(), req.headers(), req.postData());
       await route.fulfill({ status: r.status, headers: cors, contentType: 'application/json', body: JSON.stringify(r.json) });
     });
-  });
+  };
+}
 
+async function connectGitHub(page) {
   await page.locator('details.github-setup summary').click();
   await page.getByLabel('Repository', { exact: true }).fill('club/data');
   await page.getByLabel('Access token').fill('tok-123');
   await page.getByRole('button', { name: 'Connect' }).click();
+}
+
+async function setPassphrase(page, pass) {
+  await page.getByLabel('Passphrase', { exact: true }).fill(pass);
+  await page.getByLabel('Type it again').fill(pass);
+  await page.getByLabel('I understand').check();
+  await page.getByRole('button', { name: 'Use this passphrase' }).click();
+}
+
+async function unlockWith(page, pass) {
+  await page.locator('dialog input[type=password]').fill(pass);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+}
+
+/** What a repository file holds once decrypted. */
+async function decrypted(env, name) {
+  const c = await Cryptor.forEnvelope(PASS, env);
+  return JSON.parse(await c.open(name, env));
+}
+
+async function githubMode(browser, url, errors) {
+  // A new repository has no data files yet, so GitHub answers 404 three times; the browser logs each one.
+  const ghErrors = [];
+  const gh = fakeGitHub({ owner: 'club', repo: 'data', token: 'tok-123', files: { 'README.md': 'Made-up club data' } });
+  const page = await newPage(browser, url, ghErrors, false, routeGitHub(gh));
+
+  // Data kept in GitHub is always encrypted: a new data set asks for a passphrase first.
+  await connectGitHub(page);
+  await setPassphrase(page, PASS);
   await page.waitForSelector('#tabs:not([hidden])');
   await page.waitForSelector('input[type=file]', { state: 'attached' });
 
@@ -145,20 +177,43 @@ async function githubMode(browser, url, errors) {
   await page.getByRole('button', { name: /^Import \d+ payments/ }).click();
   await page.getByRole('button', { name: 'Save now' }).click();
   await page.waitForFunction(() => /^Saved to club\/data/.test(document.getElementById('save-status').textContent));
-  const head = gh.head();
-  assert.equal(JSON.parse(head.files.get('members.json')).members.length, 6, 'members.json committed');
-  assert.equal(JSON.parse(head.files.get('payments.json')).payments.length, 5, 'payments.json committed');
+  let head = gh.head();
+  for (const f of ['members.json', 'payments.json']) {
+    assert.ok(JSON.parse(head.files.get(f)).encrypted, f + ' is stored encrypted');
+  }
+  assert.ok(!head.files.get('members.json').includes('Ashworth'), 'no member names in the stored file');
+  assert.equal((await decrypted(JSON.parse(head.files.get('members.json')), 'members.json')).members.length, 6, 'members.json decrypts to the imported members');
+  assert.equal((await decrypted(JSON.parse(head.files.get('payments.json')), 'payments.json')).payments.length, 5, 'payments.json decrypts to the imported payments');
+  assert.equal(JSON.parse(head.files.get('settings.json')).format, 'club-membership', 'settings.json stays readable');
   assert.equal(head.files.get('README.md'), 'Made-up club data', 'other files in the repo are untouched');
-  console.log('ok  github: connect, import and save made a commit');
+  for (const c of gh.commits.values()) {
+    for (const f of ['members.json', 'payments.json']) {
+      const t = c.files.get(f);
+      assert.ok(!t || JSON.parse(t).encrypted, 'no commit ever held plain ' + f);
+    }
+  }
+  console.log('ok  github: new data asks for a passphrase and is only ever committed encrypted');
 
-  // Reload the page: the repository is remembered and opens with one click.
+  // Reload the page: the repository is remembered, and opening asks for the passphrase.
   await page.reload();
   await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await unlockWith(page, 'not the passphrase');
+  await page.locator('dialog .error-box').waitFor();
+  await unlockWith(page, PASS);
   await page.locator('tr.clickable', { has: page.locator('strong', { hasText: 'Ashworth' }) }).waitFor();
-  console.log('ok  github: reload, Open shows the saved members');
+  console.log('ok  github: wrong passphrase refused, right one opens the saved members');
+
+  // Settings shows encryption as always on, with no way to turn it off.
+  await page.click('#tabs button[data-view="settings"]');
+  await page.getByText('Always on for data kept in GitHub').waitFor();
+  assert.equal(await page.getByRole('button', { name: /Turn off/ }).count(), 0, 'no way to turn encryption off');
+  await page.click('#tabs button[data-view="members"]');
 
   // Someone else saves first: our save is refused and we can reload their version.
-  gh.externalCommit({ 'members.json': JSON.stringify({ format: 'club-membership', version: 2, members: [{ id: 'z', surname: 'Zed', initials: 'A', status: 'current', type: 'S' }] }) });
+  const env = JSON.parse(gh.head().files.get('members.json'));
+  const theirs = await (await Cryptor.forEnvelope(PASS, env)).seal('members.json',
+    JSON.stringify({ format: 'club-membership', version: 2, members: [{ id: 'z', surname: 'Zed', initials: 'A', status: 'current', type: 'S' }] }));
+  gh.externalCommit({ 'members.json': JSON.stringify(theirs) });
   await page.locator('tr.clickable').first().click();
   await page.getByRole('button', { name: 'Record a payment' }).click();
   await page.getByRole('button', { name: 'Fill in subs owed' }).click();
@@ -174,6 +229,25 @@ async function githubMode(browser, url, errors) {
   assert.deepEqual(unexpected, [], 'no unexpected page errors in GitHub mode');
   assert.equal(ghErrors.length - unexpected.length, 3, 'only the three expected 404s');
   await page.context().close();
+
+  // A repository that already holds plain data is converted: passphrase first, then saved encrypted.
+  const plain = {
+    'members.json': JSON.stringify({ format: 'club-membership', version: 2, members: [{ id: 'p', surname: 'Plainly', initials: 'A', status: 'current', type: 'S' }] }),
+    'payments.json': JSON.stringify({ format: 'club-membership', version: 2, payments: [] }),
+    'settings.json': JSON.stringify({ format: 'club-membership', version: 2, clubName: 'Made-up club' }),
+  };
+  const gh2 = fakeGitHub({ owner: 'club', repo: 'data', token: 'tok-123', files: plain });
+  const page2 = await newPage(browser, url, errors, false, routeGitHub(gh2));
+  await connectGitHub(page2);
+  await setPassphrase(page2, PASS);
+  await page2.locator('tr.clickable', { has: page2.locator('strong', { hasText: 'Plainly' }) }).waitFor();
+  await page2.getByRole('button', { name: 'Save now' }).click();
+  await page2.waitForFunction(() => /^Saved to club\/data/.test(document.getElementById('save-status').textContent));
+  head = gh2.head();
+  assert.ok(JSON.parse(head.files.get('members.json')).encrypted, 'plain members.json converted to encrypted');
+  assert.ok(!head.files.get('members.json').includes('Plainly'), 'the converted file shows no names');
+  console.log('ok  github: a repository with plain data is converted to encrypted');
+  await page2.context().close();
 }
 
 async function folderMode(browser, url, errors) {
@@ -213,7 +287,9 @@ async function folderMode(browser, url, errors) {
   await page.waitForSelector('#tabs:not([hidden])');
   await page.locator('tr.clickable', { has: page.locator('strong', { hasText: 'Ashworth' }) }).waitFor();
   await visitEveryTab(page);
-  console.log('ok  folder mode: reload, Reopen shows the saved members');
+  await page.click('#tabs button[data-view="settings"]');
+  assert.equal(await page.getByText('Data encryption').count(), 0, 'encryption is not offered for folder storage');
+  console.log('ok  folder mode: reload, Reopen shows the saved members; no encryption option');
   await page.context().close();
 }
 

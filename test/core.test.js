@@ -281,3 +281,45 @@ test('sortRows sorts numbers and text, keeps blanks last and breaks ties', () =>
   assert.deepEqual(C.sortRows(ids, (r) => r.s, 1).map((r) => r.s), ['a1', 'A9', 'A10', '']);
   assert.equal(rows[0].n, 'b'); // input untouched
 });
+
+test('a junior who is 18 by 1 January pays as a senior, indoor included, for that year only', () => {
+  const s = C.emptyData().settings;
+  s.feeSchedules = [{ fromYear: 2026, club: { S: 2800, J: 0, H: 0 }, indoor: 2200 }];
+  const junior = { id: 'j', surname: 'Young', type: 'J', indoor: 'Free', dob: '2009-01-01', status: 'current', joined: '2018' };
+  assert.equal(C.seniorFromYear(junior, s), 2027); // 18 on 1 Jan 2027, inside membership year 2027
+  assert.equal(C.duesDue(junior, 2026, s).club, 0); // still a junior for 2026
+  assert.deepEqual(C.duesDue(junior, 2026, s), { club: 0, indoor: 0 });
+  assert.deepEqual(C.duesDue(junior, 2027, s), { club: 2800, indoor: 2200 });
+  assert.equal(C.forYear(junior, 2027, s).type, 'S');
+  assert.equal(junior.type, 'J'); // stored record untouched
+  assert.equal(C.forYear(junior, 2026, s), junior);
+});
+
+test('the 18th birthday cut-off is 1 January: a day later waits a year', () => {
+  const s = C.emptyData().settings;
+  const born = (dob) => ({ type: 'J', dob });
+  assert.equal(C.seniorFromYear(born('2008-12-31'), s), 2027);
+  assert.equal(C.seniorFromYear(born('2009-01-01'), s), 2027);
+  assert.equal(C.seniorFromYear(born('2009-01-02'), s), 2028);
+  assert.equal(C.seniorFromYear(born('2012-02-29'), s), 2031);
+});
+
+test('only juniors with a full date of birth age out; an indoor N stays N', () => {
+  const s = C.emptyData().settings;
+  assert.equal(C.seniorFromYear({ type: 'J' }, s), null); // no date of birth: stays junior
+  assert.equal(C.seniorFromYear({ type: 'J', dob: '2009' }, s), null);
+  assert.equal(C.seniorFromYear({ type: 'S', dob: '2000-05-05' }, s), null);
+  assert.equal(C.seniorFromYear({ type: 'H', dob: '1950-05-05' }, s), null);
+  assert.equal(C.forYear({ type: 'J', dob: '2000-05-05', indoor: 'N' }, 2027, s).indoor, 'N');
+});
+
+test('year report and members CSV count an aged-out junior as a senior', () => {
+  const data = C.emptyData();
+  data.members = [{ id: 'j', surname: 'Young', initials: 'A', type: 'J', indoor: 'Free', dob: '2009-01-01', status: 'current' }];
+  const count = (year, code) => C.yearReport(data, year).byType.find((t) => t.code === code).total;
+  assert.equal(count(2026, 'J'), 1);
+  assert.equal(count(2027, 'J'), 0);
+  assert.equal(count(2027, 'S'), 1);
+  const csv = C.membersCSV(data.members, data, 2027);
+  assert.match(csv, /Young,A,,Current,S,Y,/);
+});

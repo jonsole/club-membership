@@ -61,6 +61,7 @@ a data folder **outside the repository** for real data.
 | `js/core.js`      | Data model: money, dates, membership years, fees and dues, reports, member matching, CSV, reading/writing the JSON files and converting old versions |
 | `js/importer.js`  | Reads the club's two workbooks (as rows from `xlsx.js` or CSV) into members and payments |
 | `js/xlsx.js`      | Minimal `.xlsx` reader: a zip reader plus `DecompressionStream`, with regex XML parsing. Date-formatted cells become ISO strings; formulas give their cached values |
+| `js/crypto.js`    | Encryption of `members.json` and `payments.json`, which is mandatory for GitHub storage (and not available for folder or file storage). Opening a GitHub repository with plain data, or a new one, asks for a passphrase first and saves encrypted at once (`openLoaded`); `filesToSave` refuses to write plain data to GitHub; Settings only offers Change passphrase. AES-256-GCM, key from the passphrase with PBKDF2-SHA256 (600,000 rounds, one random salt per dataset, fresh IV per encryption, file name authenticated). Each encrypted file is an envelope `{ format, version, encrypted: { cipher, kdf, iterations, salt, iv, data } }`; `settings.json` stays plain. `Cryptor.seal` returns the same envelope for unchanged text, so unchanged files are not re-committed. `app.js` unlocks on open (`unlock`, `openLoaded`) and seals on save (`filesToSave`). No passphrase recovery; DOM-free and unit tested |
 | `js/github.js`    | `GitHubStore`: reads and writes the three files in a private GitHub repo with a fine-grained token. One commit per save through the Git Data API (trees, commits, then moving the branch ref with `force: false`); if the branch moved since the data was loaded the save fails with `error.conflict` instead of overwriting. DOM-free with an injectable `fetch`; unit tested against `test/fakegithub.js`, an in-memory fake of the API (also used by `tools/e2e.js`) |
 | `js/storage.js`   | `FolderStore` (File System Access API, Chrome/Edge, folder handle remembered in IndexedDB, backup to `backups/` before the first save of each session), `FileStore` (open files and download them; Firefox/Safari), `MemoryStore` (sample data) |
 | `js/app.js`       | UI: start screen, Members, Payments, Reports, Import, Settings, dialogs. Builds the DOM with a small `h()` helper (text only, never `innerHTML`) |
@@ -103,6 +104,14 @@ All of these were confirmed with the user.
 - **What a member owes:** the club sub for their membership type, plus the
   indoor sub if `indoor` is `Y`. `Free` and `N` owe nothing for indoor.
   Juniors and honorary members pay no club sub.
+- **Juniors turning 18:** a junior (`type` J, with a full `dob`) who is 18 on or
+  before 1 January inside a membership year is a senior for that year: they
+  pay the senior club sub and the indoor sub, and an indoor setting of `Free`
+  counts as `Y` (`N` stays `N`). Worked out from the date of birth by
+  `C.forYear` / `C.seniorFromYear`; the stored record stays J, so earlier years
+  are unchanged. Born 1 Jan 2009 means senior from year 2027; born 2 Jan 2009
+  means 2028. A junior with no date of birth stays a junior, so check the DOBs.
+  Nobody needs to edit the record, but its type is not rewritten to S.
 - **Fees:**
 
   | Year | Seniors' club sub | Indoor sub |
@@ -162,9 +171,11 @@ Importer behaviour worth knowing:
 - **Several users.** Folder mode is single user: two people saving to a shared
   drive would overwrite each other. GitHub mode detects this and refuses the
   second save (Reload from GitHub), but there is no merge of the two edits.
-- **GitHub mode and personal data.** The member data (including juniors'
-  dates of birth and parents' contacts) sits in a private GitHub repo and
-  stays in its commit history even if a file is later deleted. The token is
+- **GitHub mode and personal data.** Member data (including juniors' dates of
+  birth and parents' contacts) is encrypted before it goes to GitHub, but any
+  commits made before encryption was turned on still hold it readable in the
+  history; the README explains how to clear that (new repo, delete the old).
+  The passphrase can't be recovered. The token is
   stored in `localStorage` (plain text, per browser origin), so a leaked or
   shared browser profile exposes it; on GitHub Pages the origin is shared with
   the account's other Pages sites. Check this suits the club's privacy notice.

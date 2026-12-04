@@ -50,6 +50,31 @@ GitHub repository*, enter `owner/name` and paste an access token.
   If someone else saved first, your save is refused and you can **Reload from
   GitHub**; unsaved changes are lost.
 
+**Encryption is always on for GitHub.** Members and payments are encrypted with
+a passphrase before they are saved to GitHub, so a leaked token or a repository
+made public by mistake exposes nothing readable. The first time you connect a
+new repository the app asks you to choose the passphrase; connecting one that
+holds plain data converts it at once. You enter the passphrase each time you
+open the data, and can change it in Settings → *Data encryption*. There is no
+way to turn it off or to save plain data to GitHub. Folder and file storage are
+not encrypted. **If you lose the passphrase the data cannot be recovered**, so
+keep it in a password manager and keep an unencrypted export somewhere safe.
+
+**Removing old readable copies.** Commits made before encryption still contain
+readable data, and deleting a file does not remove it from history. To get rid
+of it:
+
+1. Open the repository in the app and set the passphrase (this converts the
+   current files to encrypted).
+2. Create a *new* private repository with a README.
+3. On github.com download `members.json`, `payments.json` and `settings.json`
+   from the old repository (they are now encrypted) and upload them to the new
+   one.
+4. Connect the app to the new repository and check it opens with your passphrase.
+5. Delete the old repository (Settings → Danger zone).
+6. Delete other readable copies: the old data folder and its `backups` folder,
+   downloaded JSON files, exported CSVs, and any cloud-drive copies.
+
 Click **Try it** on the start screen to look around with made-up data.
 
 ### Keeping the data safe
@@ -99,6 +124,7 @@ Plain JavaScript with no build step and no dependencies. The `.xlsx` reader
 | `js/importer.js`  | Reads the club's membership and payments workbooks    |
 | `js/xlsx.js`      | Minimal `.xlsx` reader                                |
 | `js/storage.js`   | Folder / file / sample-data storage                   |
+| `js/crypto.js`    | Optional passphrase encryption (AES-GCM, PBKDF2) for GitHub storage |
 | `js/github.js`    | Private GitHub repository storage (one commit per save) |
 | `js/app.js`       | The user interface                                    |
 | `js/sample.js`    | Made-up demo data                                     |

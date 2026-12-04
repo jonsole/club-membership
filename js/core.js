@@ -318,8 +318,37 @@
     return isFullDate(member.joined) && membershipYearOf(member.joined, settings) === year;
   }
 
+  const JUNIOR = 'J';
+  const SENIOR = 'S';
+  const SENIOR_AGE = 18;
+
+  /**
+   * The first membership year in which a junior counts as a senior: the one
+   * whose 1 January is on or after their 18th birthday. (A year is named by the
+   * year it ends in, and always contains 1 January of that year.) Null for
+   * anyone who is not a junior or has no full date of birth.
+   */
+  function seniorFromYear(member, settings) {
+    if (member.type !== JUNIOR || !isFullDate(member.dob)) return null;
+    const born = +member.dob.slice(0, 4);
+    return member.dob.slice(5) === '01-01' ? born + SENIOR_AGE : born + SENIOR_AGE + 1;
+  }
+
+  /**
+   * The member as they stand for one membership year: a junior who is 18 by
+   * that year's 1 January is a senior, and an indoor setting of Free (a junior
+   * perk) becomes Y, so they pay the senior club sub and the indoor sub. The
+   * stored record is not changed, so earlier years still show them as a junior.
+   */
+  function forYear(member, year, settings) {
+    const from = seniorFromYear(member, settings);
+    if (from == null || year < from) return member;
+    return Object.assign({}, member, { type: SENIOR, indoor: member.indoor === 'Free' ? 'Y' : member.indoor });
+  }
+
   /** What a member owes for a year before payments: { club, indoor } in pence. */
-  function duesDue(member, year, settings) {
+  function duesDue(stored, year, settings) {
+    const member = forYear(stored, year, settings);
     const sched = feeSchedule(year, settings);
     const isNew = joinedInYear(member, year, settings);
     const joinMonth = isNew ? +member.joined.slice(5, 7) : 0;
@@ -402,11 +431,11 @@
 
     // Like the spreadsheet's Report sheet: retained and new members by type.
     const byType = (settings.membershipTypes || []).map((t) => {
-      const ms = current.filter((m) => m.type === t.code);
+      const ms = current.filter((m) => forYear(m, year, settings).type === t.code);
       const isNew = ms.filter((m) => joinedInYear(m, year, settings)).length;
       return { code: t.code, name: t.name, total: ms.length, retained: ms.length - isNew, new: isNew };
     });
-    const untyped = current.filter((m) => !(settings.membershipTypes || []).some((t) => t.code === m.type));
+    const untyped = current.filter((m) => !(settings.membershipTypes || []).some((t) => t.code === forYear(m, year, settings).type));
     if (untyped.length) byType.push({ code: '', name: '(no type)', total: untyped.length, retained: untyped.length, new: 0 });
 
     const inYear = paymentsForYear(payments, year, settings);
@@ -719,7 +748,8 @@
     const header = MEMBER_COLUMNS.map((c) => c[0]);
     if (year != null) header.push('Dues ' + yearLabel(year, st), 'Due', 'Paid', 'Outstanding');
     const rows = [header];
-    for (const m of members) {
+    for (const stored of members) {
+      const m = year != null ? forYear(stored, year, st) : stored;
       const r = MEMBER_COLUMNS.map((c) => c[1](m) || '');
       if (year != null) {
         const d = duesFor(m, data.payments, year, st);
@@ -755,7 +785,7 @@
     parseMoney, formatMoney, moneyToPlain,
     parseDate, todayISO, formatDate, isFullDate, joinedYearText,
     membershipYearOf, yearRange, yearLabel, yearEnd, parseMembershipYear, currentMembershipYear,
-    itemList, typeName, statusName, feeSchedule, monthsRemaining, joinedInYear, duesDue,
+    itemList, typeName, statusName, feeSchedule, monthsRemaining, joinedInYear, seniorFromYear, forYear, duesDue,
     paymentYear, paymentTotal, paymentsForYear, duesFor, yearReport, knownYears,
     parseCSV, toCSV, memberIndex, matchMember, sortRows, bmfaState, mergeMembers,
     emptyData, normaliseData, serialise, membersCSV, paymentsCSV,
