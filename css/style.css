@@ -194,3 +194,7 @@ ul.compact { margin: .3rem 0; padding-left: 1.2rem; }
 
 th.sortable { cursor: pointer; user-select: none; }
 th.sortable:hover { color: var(--text); }
+
+.github-setup { margin-top: .75rem; }
+.github-setup summary { cursor: pointer; color: var(--accent); }
+.github-setup .fields { margin-top: .75rem; }

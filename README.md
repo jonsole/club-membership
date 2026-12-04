@@ -33,6 +33,23 @@ In Firefox or Safari the page can't write to a folder, so you open the three
 files and click **Download files** after making changes. Use Chrome or Edge if
 you can.
 
+### Using a private GitHub repository instead
+
+The three files can live in a **private** GitHub repository, so the data can be
+used from any device (including a phone) and every save is a commit you can
+roll back. On the start screen choose **Connect** under *Open from a private
+GitHub repository*, enter `owner/name` and paste an access token.
+
+- Use a separate repository that holds only the data, never this code repository.
+- Create a *fine-grained* token (GitHub → Settings → Developer settings),
+  limited to that one repository, with **Contents: read and write**, and an
+  expiry date.
+- The token is kept in this browser only. On a shared computer use
+  **Forget token**.
+- Changes save about 5 seconds after you stop editing (or click **Save now**).
+  If someone else saved first, your save is refused and you can **Reload from
+  GitHub**; unsaved changes are lost.
+
 Click **Try it** on the start screen to look around with made-up data.
 
 ### Keeping the data safe
@@ -82,6 +99,7 @@ Plain JavaScript with no build step and no dependencies. The `.xlsx` reader
 | `js/importer.js`  | Reads the club's membership and payments workbooks    |
 | `js/xlsx.js`      | Minimal `.xlsx` reader                                |
 | `js/storage.js`   | Folder / file / sample-data storage                   |
+| `js/github.js`    | Private GitHub repository storage (one commit per save) |
 | `js/app.js`       | The user interface                                    |
 | `js/sample.js`    | Made-up demo data                                     |
 

@@ -15,6 +15,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const { membershipBook, paymentsBook } = require('../test/fixtures.js');
+const { fakeGitHub } = require('../test/fakegithub.js');
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
@@ -33,7 +34,7 @@ function serve() {
 
 const xlsx = (name, ab) => ({ name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(ab) });
 
-async function newPage(browser, url, errors, folderMode) {
+async function newPage(browser, url, errors, folderMode, setup) {
   const context = await browser.newContext();
   if (folderMode) {
     await context.addInitScript(() => {
@@ -41,6 +42,7 @@ async function newPage(browser, url, errors, folderMode) {
     });
   }
   const page = await context.newPage();
+  if (setup) await setup(page);
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   await page.goto(url);
@@ -115,6 +117,65 @@ async function sampleData(browser, url, errors) {
   await page.context().close();
 }
 
+async function githubMode(browser, url, errors) {
+  // A new repository has no data files yet, so GitHub answers 404 three times; the browser logs each one.
+  const ghErrors = [];
+  const gh = fakeGitHub({ owner: 'club', repo: 'data', token: 'tok-123', files: { 'README.md': 'Made-up club data' } });
+  const page = await newPage(browser, url, ghErrors, false, async (p) => {
+    await p.route('https://api.github.com/**', async (route) => {
+      const req = route.request();
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      if (req.method() === 'OPTIONS') { await route.fulfill({ status: 204, headers: cors }); return; }
+      const r = gh.handle(req.method(), req.url(), req.headers(), req.postData());
+      await route.fulfill({ status: r.status, headers: cors, contentType: 'application/json', body: JSON.stringify(r.json) });
+    });
+  });
+
+  await page.locator('details.github-setup summary').click();
+  await page.getByLabel('Repository', { exact: true }).fill('club/data');
+  await page.getByLabel('Access token').fill('tok-123');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.waitForSelector('#tabs:not([hidden])');
+  await page.waitForSelector('input[type=file]', { state: 'attached' });
+
+  await page.locator('input[type=file]').first().setInputFiles(xlsx('membership.xlsx', membershipBook()));
+  await page.getByRole('button', { name: /^Import \d+ members/ }).click();
+  await page.click('#tabs button[data-view="import"]');
+  await page.locator('input[type=file]').nth(1).setInputFiles(xlsx('payments.xlsx', paymentsBook()));
+  await page.getByRole('button', { name: /^Import \d+ payments/ }).click();
+  await page.getByRole('button', { name: 'Save now' }).click();
+  await page.waitForFunction(() => /^Saved to club\/data/.test(document.getElementById('save-status').textContent));
+  const head = gh.head();
+  assert.equal(JSON.parse(head.files.get('members.json')).members.length, 6, 'members.json committed');
+  assert.equal(JSON.parse(head.files.get('payments.json')).payments.length, 5, 'payments.json committed');
+  assert.equal(head.files.get('README.md'), 'Made-up club data', 'other files in the repo are untouched');
+  console.log('ok  github: connect, import and save made a commit');
+
+  // Reload the page: the repository is remembered and opens with one click.
+  await page.reload();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await page.locator('tr.clickable', { has: page.locator('strong', { hasText: 'Ashworth' }) }).waitFor();
+  console.log('ok  github: reload, Open shows the saved members');
+
+  // Someone else saves first: our save is refused and we can reload their version.
+  gh.externalCommit({ 'members.json': JSON.stringify({ format: 'club-membership', version: 2, members: [{ id: 'z', surname: 'Zed', initials: 'A', status: 'current', type: 'S' }] }) });
+  await page.locator('tr.clickable').first().click();
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  await page.getByRole('button', { name: 'Fill in subs owed' }).click();
+  await page.getByRole('button', { name: 'Record payment' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save now' }).click();
+  await page.getByRole('button', { name: 'Reload from GitHub' }).waitFor();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Reload from GitHub' }).click();
+  await page.locator('tr.clickable', { has: page.locator('strong', { hasText: 'Zed' }) }).waitFor();
+  console.log('ok  github: a save after someone else saved is refused, then reload shows their data');
+  const unexpected = ghErrors.filter((e) => !/status of 404/.test(e));
+  assert.deepEqual(unexpected, [], 'no unexpected page errors in GitHub mode');
+  assert.equal(ghErrors.length - unexpected.length, 3, 'only the three expected 404s');
+  await page.context().close();
+}
+
 async function folderMode(browser, url, errors) {
   const page = await newPage(browser, url, errors, true);
   await page.getByRole('button', { name: 'Choose folder…' }).click();
@@ -164,6 +225,7 @@ async function folderMode(browser, url, errors) {
   try {
     await sampleData(browser, url, errors);
     await folderMode(browser, url, errors);
+    await githubMode(browser, url, errors);
     assert.deepEqual(errors, [], 'no page errors or console errors');
     console.log('e2e passed');
   } catch (e) {

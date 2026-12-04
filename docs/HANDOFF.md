@@ -61,6 +61,7 @@ a data folder **outside the repository** for real data.
 | `js/core.js`      | Data model: money, dates, membership years, fees and dues, reports, member matching, CSV, reading/writing the JSON files and converting old versions |
 | `js/importer.js`  | Reads the club's two workbooks (as rows from `xlsx.js` or CSV) into members and payments |
 | `js/xlsx.js`      | Minimal `.xlsx` reader: a zip reader plus `DecompressionStream`, with regex XML parsing. Date-formatted cells become ISO strings; formulas give their cached values |
+| `js/github.js`    | `GitHubStore`: reads and writes the three files in a private GitHub repo with a fine-grained token. One commit per save through the Git Data API (trees, commits, then moving the branch ref with `force: false`); if the branch moved since the data was loaded the save fails with `error.conflict` instead of overwriting. DOM-free with an injectable `fetch`; unit tested against `test/fakegithub.js`, an in-memory fake of the API (also used by `tools/e2e.js`) |
 | `js/storage.js`   | `FolderStore` (File System Access API, Chrome/Edge, folder handle remembered in IndexedDB, backup to `backups/` before the first save of each session), `FileStore` (open files and download them; Firefox/Safari), `MemoryStore` (sample data) |
 | `js/app.js`       | UI: start screen, Members, Payments, Reports, Import, Settings, dialogs. Builds the DOM with a small `h()` helper (text only, never `innerHTML`) |
 | `js/sample.js`    | Made-up demo data |
@@ -158,9 +159,17 @@ Importer behaviour worth knowing:
   before you confirm. Ambiguous names are added as new and flagged. Replace
   re-links payments by BMFA number or name. The merge UI is not yet covered by
   `tools/e2e.js` (the logic is unit tested).
-- **Single user.** One person works on one data folder. If several committee
-  members need it, the data folder could live in a shared drive, but two people
-  saving at once would overwrite each other.
+- **Several users.** Folder mode is single user: two people saving to a shared
+  drive would overwrite each other. GitHub mode detects this and refuses the
+  second save (Reload from GitHub), but there is no merge of the two edits.
+- **GitHub mode and personal data.** The member data (including juniors'
+  dates of birth and parents' contacts) sits in a private GitHub repo and
+  stays in its commit history even if a file is later deleted. The token is
+  stored in `localStorage` (plain text, per browser origin), so a leaked or
+  shared browser profile exposes it; on GitHub Pages the origin is shared with
+  the account's other Pages sites. Check this suits the club's privacy notice.
+  It needs a connection (no offline use), and each save is a commit, hence the
+  5 second autosave delay.
 - **GitHub Pages:** discussed but not set up. Pages sites are public, but they
   would only serve the code; member data stays in the local folder. On a free
   personal account the repository would need GitHub Pro, or to be made public.

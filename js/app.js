@@ -8,6 +8,7 @@
   const X = window.ClubXlsx;
   const I = window.ClubImporter;
   const S = window.ClubStorage;
+  const G = window.ClubGitHub;
 
   const state = {
     data: null,
@@ -20,6 +21,7 @@
     saveTimer: null,
     lastSaved: null,
     saveError: null,
+    saveConflict: false, // the save failed because someone else saved to GitHub first
     memberSort: { key: 'name', dir: 1 },
     paymentSort: { key: 'date', dir: -1 },
     // Each list holds the values to show; an empty list means any.
@@ -172,12 +174,19 @@
 
   // ------------------------------------------------------------ saving
 
+  /** Milliseconds to wait after a change before saving on its own; null means only when asked. */
+  function autosaveDelay() {
+    const kind = state.store && state.store.kind;
+    return kind === 'folder' ? 400 : kind === 'github' ? 5000 : null; // each GitHub save is a commit
+  }
+
   function changed() {
     state.version++;
     updateSaveStatus();
-    if (state.store && state.store.kind === 'folder') {
+    const delay = autosaveDelay();
+    if (delay != null) {
       clearTimeout(state.saveTimer);
-      state.saveTimer = setTimeout(saveNow, 400);
+      state.saveTimer = setTimeout(saveNow, delay);
     }
   }
 
@@ -196,12 +205,28 @@
       state.savedVersion = v;
       state.lastSaved = new Date();
       state.saveError = null;
+      state.saveConflict = false;
     } catch (e) {
       state.saveError = e.message || String(e);
+      state.saveConflict = !!e.conflict;
     }
     state.saving = false;
     updateSaveStatus();
-    if (isDirty() && state.store.kind === 'folder' && !state.saveError) state.saveTimer = setTimeout(saveNow, 400);
+    if (isDirty() && autosaveDelay() != null && !state.saveError) state.saveTimer = setTimeout(saveNow, autosaveDelay());
+  }
+
+  /** After a conflict: throw away unsaved changes and load what is on GitHub now. */
+  async function reloadFromGitHub() {
+    if (!confirm('Reload from GitHub? Changes made here that have not been saved will be lost.')) return;
+    clearTimeout(state.saveTimer);
+    try {
+      const { raw, found } = await state.store.load();
+      openData(state.store, raw, found);
+      toast('Reloaded the latest data from GitHub.');
+    } catch (e) {
+      state.saveError = e.message;
+      updateSaveStatus();
+    }
   }
 
   function updateSaveStatus() {
@@ -209,30 +234,29 @@
     const btn = $('save-now');
     if (!state.store) return;
     el.className = 'save-status';
-    btn.hidden = state.store.kind !== 'files';
-    if (state.store.kind === 'memory') {
+    const kind = state.store.kind;
+    btn.hidden = !(kind === 'files' || state.saveError || (kind === 'github' && isDirty()));
+    btn.textContent = kind === 'files' ? 'Download files' : 'Save now';
+    if (kind === 'memory') {
       el.textContent = 'Sample data, not saved';
       return;
     }
     if (state.saveError) {
       el.textContent = 'Not saved: ' + state.saveError;
       el.classList.add('error');
-      if (state.store.kind === 'folder') {
-        btn.hidden = false;
-        btn.textContent = 'Retry save';
-      }
+      if (state.saveConflict) btn.textContent = 'Reload from GitHub';
+      else if (kind !== 'files') btn.textContent = 'Retry save';
       return;
     }
-    btn.textContent = 'Download files';
     if (state.saving) el.textContent = 'Saving…';
     else if (isDirty()) {
-      el.textContent = state.store.kind === 'files' ? 'Changes not downloaded yet' : 'Unsaved changes';
+      el.textContent = kind === 'files' ? 'Changes not downloaded yet' : 'Unsaved changes';
       el.classList.add('dirty');
     } else if (state.lastSaved) {
-      el.textContent = (state.store.kind === 'files' ? 'Downloaded ' : 'Saved to ' + state.store.name + ' at ') +
+      el.textContent = (kind === 'files' ? 'Downloaded ' : 'Saved to ' + state.store.name + ' at ') +
         state.lastSaved.toLocaleTimeString(st().locale || undefined, { hour: '2-digit', minute: '2-digit' });
     } else {
-      el.textContent = state.store.kind === 'folder' ? 'Folder: ' + state.store.name : 'Opened from files';
+      el.textContent = kind === 'folder' ? 'Folder: ' + state.store.name : kind === 'github' ? 'GitHub: ' + state.store.name : 'Opened from files';
     }
   }
 
@@ -261,13 +285,16 @@
   });
 
   $('save-now').addEventListener('click', () => {
-    if (state.store.kind === 'folder') { state.saveError = null; saveNow(); return; }
+    if (state.saveConflict) { reloadFromGitHub(); return; }
+    if (state.store.kind !== 'files') state.saveError = null;
     saveNow();
   });
 
   $('close-data').addEventListener('click', () => {
-    if (state.store && state.store.kind === 'files' && isDirty() &&
-      !confirm('You have changes that have not been downloaded. Close anyway?')) return;
+    const kind = state.store && state.store.kind;
+    if ((kind === 'files' || kind === 'github') && isDirty() &&
+      !confirm(`You have changes that have not been ${kind === 'files' ? 'downloaded' : 'saved to GitHub'}. Close anyway?`)) return;
+    clearTimeout(state.saveTimer);
     state.data = null;
     state.store = null;
     renderStart();
@@ -284,7 +311,7 @@
     main.append(wrap);
     wrap.append(h('h1', null, 'Club membership'));
     wrap.append(h('p', { class: 'muted' },
-      'Members, subscriptions and payments, kept in three JSON files (members.json, payments.json and settings.json) in a folder on this computer.'));
+      'Members, subscriptions and payments, kept in three JSON files (members.json, payments.json and settings.json) in a folder on this computer, or in a private GitHub repository.'));
     if (message) wrap.append(h('div', { class: 'error-box' }, message));
     const choices = h('div', { class: 'choices' });
     wrap.append(choices);
@@ -312,9 +339,64 @@
         h('div', null, h('strong', null, 'Start a new set of files'), h('p', { class: 'muted' }, 'Then import your spreadsheets.')),
         h('button', { class: 'btn', onclick: () => openData(new S.FileStore(), {}, 0) }, 'Start new')));
     }
+    choices.append(githubPanel());
     choices.append(h('div', { class: 'panel choice' },
       h('div', null, h('strong', null, 'Try with sample data'), h('p', { class: 'muted' }, 'Made-up members and payments, to look around. Nothing is saved.')),
       h('button', { class: 'btn', onclick: () => openSample() }, 'Try it')));
+  }
+
+  // ---------------------------------------------------------------- GitHub
+
+  const GITHUB_KEY = 'club-github';
+  function savedGitHub() {
+    try { return JSON.parse(localStorage.getItem(GITHUB_KEY)) || null; } catch (e) { return null; }
+  }
+  function rememberGitHub(config) {
+    try { localStorage.setItem(GITHUB_KEY, JSON.stringify(config)); } catch (e) { /* storage blocked: sign in again next time */ }
+  }
+  function forgetGitHub() {
+    try { localStorage.removeItem(GITHUB_KEY); } catch (e) { /* ignore */ }
+  }
+
+  function githubPanel() {
+    const saved = savedGitHub();
+    const field = (label, props) => h('label', null, label, h('input', Object.assign({ type: 'text', autocomplete: 'off', spellcheck: 'false' }, props)));
+    const repo = field('Repository', { placeholder: 'owner/name, e.g. myclub/membership-data', value: saved ? `${saved.owner}/${saved.repo}` : '' });
+    const dir = field('Folder in the repository (optional)', { value: saved ? saved.dir || '' : '' });
+    const branch = field('Branch (optional, default branch if empty)', { value: saved ? saved.branch || '' : '' });
+    const token = field('Access token', { type: 'password', autocomplete: 'off', placeholder: saved ? '(saved in this browser)' : 'github_pat_…' });
+    const connect = () => {
+      const parsed = G.parseRepo(repo.querySelector('input').value);
+      const tok = token.querySelector('input').value.trim() || (saved && saved.token) || '';
+      if (!parsed) { renderStart('Enter the repository as owner/name, e.g. myclub/membership-data.'); return; }
+      if (!tok) { renderStart('Paste an access token for the repository.'); return; }
+      openGitHub(Object.assign(parsed, { token: tok, dir: dir.querySelector('input').value.trim(), branch: branch.querySelector('input').value.trim() }));
+    };
+    return h('div', { class: 'panel' },
+      h('div', { class: 'choice' },
+        h('div', null, h('strong', null, saved ? `Open GitHub repository ${saved.owner}/${saved.repo}` : 'Open from a private GitHub repository'),
+          h('p', { class: 'muted' }, 'Keep the data files in a private repository, so they can be used from any device. Each save is a commit.')),
+        saved ? h('button', { class: 'btn primary', onclick: () => openGitHub(saved) }, 'Open') : null),
+      h('details', { class: 'github-setup' }, h('summary', null, saved ? 'Use a different repository or token' : 'Connect'),
+        h('div', { class: 'fields' }, repo, dir, branch, token),
+        h('p', { class: 'muted small' },
+          'Use a private repository that holds only this data (not the code). Create a fine-grained token at GitHub → Settings → Developer settings, ',
+          'limited to that one repository with Contents: read and write permission. The token is kept in this browser only, so on a shared computer use “Forget token”.'),
+        h('div', { class: 'toolbar' },
+          h('button', { class: 'btn primary', onclick: connect }, 'Connect'),
+          saved ? h('button', { class: 'btn', onclick: () => { forgetGitHub(); renderStart(); } }, 'Forget token') : null)));
+  }
+
+  async function openGitHub(config) {
+    const store = new G.GitHubStore(config);
+    toast('Connecting to GitHub…');
+    try {
+      const { raw, found } = await store.load();
+      rememberGitHub(store.config);
+      openData(store, raw, found);
+    } catch (e) {
+      renderStart('Could not open the GitHub repository: ' + e.message);
+    }
   }
 
   async function pickFolder() {
@@ -366,6 +448,7 @@
     state.version = state.savedVersion = 0;
     state.lastSaved = null;
     state.saveError = null;
+    state.saveConflict = false;
     const empty = !data.members.length && !data.payments.length;
     startApp(empty ? 'import' : 'members');
     if (!found) {
