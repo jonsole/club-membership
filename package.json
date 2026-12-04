@@ -1,0 +1,12 @@
+{
+  "name": "club-membership",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser app for managing flying club membership and payments, stored in JSON files",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

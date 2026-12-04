@@ -1,0 +1,95 @@
+# Club Membership
+
+A browser app for managing a model flying club's members, subscriptions and
+payments. It is built around the club's existing spreadsheets: the membership
+list (Current, Not Renewed, Left and Historical sheets) and the yearly receipts
+workbook (BACS and cheques, cash).
+
+All data lives in three JSON files in a folder you choose:
+
+| File            | Holds                                                           |
+| --------------- | --------------------------------------------------------------- |
+| `members.json`  | Everyone on the list, with their status, type, BMFA details     |
+| `payments.json` | Every receipt, split into Club sub, Indoor sub, BMFA sub, …     |
+| `settings.json` | Club name, membership year, fees, payment items and methods      |
+
+There is no server and no account. Nothing leaves your computer.
+
+## Using it
+
+1. Open `index.html` in **Chrome** or **Edge** (double-click it).
+2. Click **Choose folder…** and pick an empty folder for the club data, for
+   example `Documents/Club data`. Next time, click **Reopen**.
+3. On the **Import** tab, load the membership workbook (`.xlsx`), then the
+   payments workbook for the year. Check the item totals against the
+   spreadsheet's own column totals before confirming.
+4. Check the fees on the **Settings** tab.
+
+Changes save to the folder as you go. Before the first save of each session
+the previous files are copied into a `backups` subfolder, so a mistake can
+always be undone by copying a backup back.
+
+In Firefox or Safari the page can't write to a folder, so you open the three
+files and click **Download files** after making changes. Use Chrome or Edge if
+you can.
+
+Click **Try it** on the start screen to look around with made-up data.
+
+### Keeping the data safe
+
+The JSON files contain members' personal details. Keep the data folder
+somewhere private and backed up (for example a personal OneDrive, Google
+Drive or Dropbox folder). **Don't put it in this repository.**
+
+## What it does
+
+- **Members**: search and filter by status, type, indoor flyer and dues. Each
+  row shows club and indoor subs paid against what's due for the selected
+  membership year. Click a member to edit them and see their payments.
+- **Payments**: record receipts with the same columns as the spreadsheet.
+  "Fill in subs owed" fills the club and indoor amounts the member still owes.
+  Payments can be made by one person for another: set **From** to the payer
+  and **Member** to who it's for.
+- **Reports**: subs paid and owing, membership numbers (retained and new, by
+  type), receipts by item, by month and by method, BMFA memberships ending
+  before the year end, and payments not yet linked to a member. Copy email
+  lists (all members, members owing, indoor flyers, juniors' parents).
+- **Export**: members, payments and the owing list export to CSV, which opens
+  in Excel.
+
+### How dues are worked out
+
+- The membership year runs from the month set in Settings (December by
+  default), and is shown as e.g. `2025/26`.
+- Each member owes the club sub for their membership type, plus the indoor
+  flyer sub if their Indoor setting is `Y` (`Free` and `N` owe nothing).
+- New members, meaning a joining date within the year, pay a twelfth of the
+  club sub for each month left, counting the month they join, rounded to whole
+  pounds. Their indoor sub comes from the month table in Settings.
+- Only payments recorded against that membership year count towards it.
+- Fees can change: add a fee schedule for the new year, and earlier years keep
+  the fees that applied then.
+
+## Development
+
+Plain JavaScript with no build step and no dependencies. The `.xlsx` reader
+(`js/xlsx.js`) uses the browser's built-in decompression.
+
+| File              | What                                                  |
+| ----------------- | ----------------------------------------------------- |
+| `js/core.js`      | Data model: dates, money, dues, reports, CSV, files   |
+| `js/importer.js`  | Reads the club's membership and payments workbooks    |
+| `js/xlsx.js`      | Minimal `.xlsx` reader                                |
+| `js/storage.js`   | Folder / file / sample-data storage                   |
+| `js/app.js`       | The user interface                                    |
+| `js/sample.js`    | Made-up demo data                                     |
+
+`core.js`, `importer.js` and `xlsx.js` don't touch the DOM and are unit tested
+with Node (18 or later):
+
+```sh
+npm test
+```
+
+To serve over HTTP instead of opening the file directly: `npx serve` or
+`python3 -m http.server`.

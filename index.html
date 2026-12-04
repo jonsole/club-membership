@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Club Membership</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">✈</span>
+      <span id="club-name">Club Membership</span>
+    </div>
+    <nav id="tabs" class="tabs" hidden>
+      <button data-view="members">Members</button>
+      <button data-view="payments">Payments</button>
+      <button data-view="reports">Reports</button>
+      <button data-view="import">Import</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+    <div class="topright" id="topright" hidden>
+      <label class="year">Year <select id="year"></select></label>
+      <span id="save-status" class="save-status"></span>
+      <button id="save-now" class="btn" hidden>Download files</button>
+      <button id="close-data" class="btn subtle" title="Close the data and go back to the start screen">Close</button>
+    </div>
+  </header>
+
+  <main id="main"></main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/core.js"></script>
+  <script src="js/xlsx.js"></script>
+  <script src="js/importer.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/sample.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

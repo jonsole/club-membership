@@ -1,0 +1,12 @@
+# Club data holds members' personal details: keep it out of the repository.
+data/
+backups/
+members.json
+payments.json
+settings.json
+*.xlsx
+*.xls
+*.csv
+
+node_modules/
+.DS_Store
