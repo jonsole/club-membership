@@ -60,7 +60,8 @@ Drive or Dropbox folder). **Don't put it in this repository.**
 ### How dues are worked out
 
 - The membership year runs from the month set in Settings (December by
-  default), and is shown as e.g. `2025/26`.
+  default) and is named after the year it ends in: 1 Dec 2026 to 30 Nov
+  2027 is **2027**. A payments workbook titled “'25-'26” imports as 2026.
 - Each member owes the club sub for their membership type, plus the indoor
   flyer sub if their Indoor setting is `Y` (`Free` and `N` owe nothing).
 - New members, meaning a joining date within the year, pay a twelfth of the

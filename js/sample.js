@@ -10,7 +10,7 @@
     const data = C.emptyData();
     data.settings.clubName = 'Sample Model Flying Club';
     const year = C.currentMembershipYear(data.settings, now);
-    const y0 = year; // membership year starts 1 Dec y0
+    const y0 = year - 1; // membership year starts 1 Dec y0
     const people = [
       ['Ashworth', 'P', 'Peter', 'S', 'Y', 'current', '2015'],
       ['Baines', 'R J', 'Rachel', 'S', 'N', 'current', '2019'],

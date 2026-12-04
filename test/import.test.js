@@ -165,8 +165,8 @@ test('importPayments splits each receipt into items and links members', async ()
   const st = C.emptyData().settings;
   const members = I.importMembership(await readXlsx(membershipBook()), st).members;
   const sheets = await readXlsx(paymentsBook());
-  assert.equal(I.detectPaymentsYear(sheets, st), 2025);
-  const res = I.importPayments(sheets, members, st, { year: 2025 });
+  assert.equal(I.detectPaymentsYear(sheets, st), 2026);
+  const res = I.importPayments(sheets, members, st, { year: 2026 });
   assert.deepEqual(res.sheets, [{ name: 'BACS and cheques', count: 4 }, { name: 'Cash taken by John', count: 1 }]);
   assert.deepEqual(res.skippedSheets, ['Payments to BMFA']);
   assert.equal(res.skippedRows.length, 1);
@@ -175,7 +175,7 @@ test('importPayments splits each receipt into items and links members', async ()
   const [a, b, c, d, e] = res.payments;
   assert.deepEqual(a.lines, { club: 2800, indoor: 3000 });
   assert.equal(a.date, '2025-11-24');
-  assert.equal(a.membershipYear, 2025);
+  assert.equal(a.membershipYear, 2026);
   assert.equal(a.memberId, byName('Ashworth'));
   assert.equal(a.method, 'BACS');
   assert.equal(a.confirmed, true);
@@ -195,10 +195,10 @@ test('importPayments splits each receipt into items and links members', async ()
 
   const data = { settings: st, members, payments: res.payments };
   const ash = members.find((m) => m.surname === 'Ashworth');
-  assert.equal(C.duesFor(ash, data.payments, 2025, st).status, 'paid');
+  assert.equal(C.duesFor(ash, data.payments, 2026, st).status, 'paid');
   const rachel = members.find((m) => m.surname === 'Baines');
   // joined 2 June 2026, 6 months of the club sub = £14, paid £28 for her
-  assert.deepEqual(C.duesFor(rachel, data.payments, 2025, st).club, { due: 1400, paid: 2800 });
+  assert.deepEqual(C.duesFor(rachel, data.payments, 2026, st).club, { due: 1400, paid: 2800 });
 });
 
 test('statusFromSheetName', () => {

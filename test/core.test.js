@@ -33,16 +33,22 @@ test('parseDate handles the usual spreadsheet date forms', () => {
 });
 
 test('membership year runs December to November', () => {
-  assert.equal(C.membershipYearOf('2025-11-30', settings), 2024);
-  assert.equal(C.membershipYearOf('2025-12-01', settings), 2025);
-  assert.equal(C.membershipYearOf('2026-11-30', settings), 2025);
-  assert.deepEqual(C.yearRange(2025, settings), { from: '2025-12-01', to: '2026-12-01' });
-  assert.equal(C.yearEnd(2025, settings), '2026-11-30');
-  assert.equal(C.yearLabel(2025, settings), '2025/26');
-  assert.equal(C.yearLabel(2025, Object.assign({}, settings, { yearStartMonth: 1 })), '2025');
-  assert.equal(C.parseMembershipYear("25/26"), 2025);
-  assert.equal(C.currentMembershipYear(settings, new Date(2026, 11, 4)), 2026);
-  assert.equal(C.currentMembershipYear(settings, new Date(2026, 10, 4)), 2025);
+  // named after the year it ends in: 1 Dec 2025 - 30 Nov 2026 is 2026
+  assert.equal(C.membershipYearOf('2025-11-30', settings), 2025);
+  assert.equal(C.membershipYearOf('2025-12-01', settings), 2026);
+  assert.equal(C.membershipYearOf('2026-11-30', settings), 2026);
+  assert.deepEqual(C.yearRange(2026, settings), { from: '2025-12-01', to: '2026-12-01' });
+  assert.equal(C.yearEnd(2026, settings), '2026-11-30');
+  assert.equal(C.yearLabel(2026, settings), '2026');
+  const jan = Object.assign({}, settings, { yearStartMonth: 1 });
+  assert.deepEqual(C.yearRange(2026, jan), { from: '2026-01-01', to: '2027-01-01' });
+  assert.equal(C.membershipYearOf('2026-12-31', jan), 2026);
+  assert.equal(C.parseMembershipYear("'25-'26"), 2026);
+  assert.equal(C.parseMembershipYear('2025/26'), 2026);
+  assert.equal(C.parseMembershipYear('2026'), 2026);
+  assert.equal(C.parseMembershipYear('25/27'), null);
+  assert.equal(C.currentMembershipYear(settings, new Date(2026, 11, 4)), 2027);
+  assert.equal(C.currentMembershipYear(settings, new Date(2026, 10, 4)), 2026);
 });
 
 test('splitListName separates surname and initials', () => {
@@ -57,56 +63,56 @@ test('club sub is pro rata for new members; indoor follows the month table', () 
   assert.equal(C.monthsRemaining(1, settings), 11);
   assert.equal(C.monthsRemaining(11, settings), 1);
   const base = { id: 'a', type: 'S', status: 'current', indoor: 'Y' };
-  assert.deepEqual(C.duesDue(base, 2025, settings), { club: 2800, indoor: 3000 });
-  assert.deepEqual(C.duesDue(Object.assign({}, base, { joined: '2019' }), 2025, settings), { club: 2800, indoor: 3000 });
-  // joins 2 June 2026: 6 months left of 2025/26 -> £14; indoor June -> £15
-  assert.deepEqual(C.duesDue(Object.assign({}, base, { joined: '2026-06-02' }), 2025, settings), { club: 1400, indoor: 1500 });
+  assert.deepEqual(C.duesDue(base, 2026, settings), { club: 2800, indoor: 3000 });
+  assert.deepEqual(C.duesDue(Object.assign({}, base, { joined: '2019' }), 2026, settings), { club: 2800, indoor: 3000 });
+  // joins 2 June 2027: 6 months left of 2026/26 -> £14; indoor June -> £15
+  assert.deepEqual(C.duesDue(Object.assign({}, base, { joined: '2026-06-02' }), 2026, settings), { club: 1400, indoor: 1500 });
   // joins in May: 7 months -> 16.33 -> £16 (as in the spreadsheet)
-  assert.equal(C.duesDue(Object.assign({}, base, { joined: '2026-05-10' }), 2025, settings).club, 1600);
+  assert.equal(C.duesDue(Object.assign({}, base, { joined: '2026-05-10' }), 2026, settings).club, 1600);
   // the next year they pay in full
-  assert.deepEqual(C.duesDue(Object.assign({}, base, { joined: '2026-06-02' }), 2026, settings), { club: 2800, indoor: 2200 });
-  assert.deepEqual(C.duesDue({ type: 'J', indoor: 'Free' }, 2025, settings), { club: 0, indoor: 0 });
-  assert.deepEqual(C.duesDue({ type: 'H', indoor: 'N' }, 2025, settings), { club: 0, indoor: 0 });
+  assert.deepEqual(C.duesDue(Object.assign({}, base, { joined: '2026-06-02' }), 2027, settings), { club: 2800, indoor: 2200 });
+  assert.deepEqual(C.duesDue({ type: 'J', indoor: 'Free' }, 2026, settings), { club: 0, indoor: 0 });
+  assert.deepEqual(C.duesDue({ type: 'H', indoor: 'N' }, 2026, settings), { club: 0, indoor: 0 });
 });
 
-test('default fees: indoor sub £30 in 2025/26, £22 from 2026/27; juniors pay no club sub', () => {
+test('default fees: indoor sub £30 in 2026, £22 from 2027; juniors pay no club sub', () => {
   const m = { type: 'S', indoor: 'Y' };
-  assert.deepEqual(C.duesDue(m, 2025, settings), { club: 2800, indoor: 3000 });
-  assert.deepEqual(C.duesDue(m, 2026, settings), { club: 2800, indoor: 2200 });
-  assert.deepEqual(C.duesDue(Object.assign({}, m, { joined: '2027-02-10' }), 2026, settings), { club: 2300, indoor: 1900 });
-  assert.deepEqual(C.duesDue({ type: 'J', indoor: 'Y' }, 2026, settings), { club: 0, indoor: 2200 });
+  assert.deepEqual(C.duesDue(m, 2026, settings), { club: 2800, indoor: 3000 });
+  assert.deepEqual(C.duesDue(m, 2027, settings), { club: 2800, indoor: 2200 });
+  assert.deepEqual(C.duesDue(Object.assign({}, m, { joined: '2027-02-10' }), 2027, settings), { club: 2300, indoor: 1900 });
+  assert.deepEqual(C.duesDue({ type: 'J', indoor: 'Y' }, 2027, settings), { club: 0, indoor: 2200 });
   // joining in December, the renewal month, is the full year and the full indoor season
-  assert.deepEqual(C.duesDue(Object.assign({}, m, { joined: '2026-12-10' }), 2026, settings), { club: 2800, indoor: 2200 });
+  assert.deepEqual(C.duesDue(Object.assign({}, m, { joined: '2026-12-10' }), 2027, settings), { club: 2800, indoor: 2200 });
 });
 
 test('fee schedules apply from their year onwards', () => {
   const s = JSON.parse(JSON.stringify(settings));
-  s.feeSchedules.push(Object.assign({}, s.feeSchedules[0], { fromYear: 2027, club: { S: 3000 } }));
+  s.feeSchedules.push(Object.assign({}, s.feeSchedules[0], { fromYear: 2028, club: { S: 3000 } }));
   const m = { type: 'S', indoor: 'N' };
-  assert.equal(C.duesDue(m, 2024, s).club, 2800); // before the first schedule, the first applies
-  assert.equal(C.duesDue(m, 2026, s).club, 2800);
-  assert.equal(C.duesDue(m, 2027, s).club, 3000);
-  assert.equal(C.duesDue(m, 2030, s).club, 3000);
+  assert.equal(C.duesDue(m, 2025, s).club, 2800); // before the first schedule, the first applies
+  assert.equal(C.duesDue(m, 2027, s).club, 2800);
+  assert.equal(C.duesDue(m, 2028, s).club, 3000);
+  assert.equal(C.duesDue(m, 2031, s).club, 3000);
 });
 
 test('duesFor adds up club and indoor payments for the year', () => {
   const m = { id: 'a', type: 'S', status: 'current', indoor: 'Y' };
   const pay = (lines, year, extra) => Object.assign({ memberId: 'a', membershipYear: year, date: '2025-12-05', lines }, extra);
   const payments = [
-    pay({ club: 2800, bmfa: 5100 }, 2025),
-    pay({ indoor: 1500 }, 2025),
-    pay({ club: 2800, indoor: 3000 }, 2024),
+    pay({ club: 2800, bmfa: 5100 }, 2026),
+    pay({ indoor: 1500 }, 2026),
+    pay({ club: 2800, indoor: 3000 }, 2025),
   ];
-  const d = C.duesFor(m, payments, 2025, settings);
+  const d = C.duesFor(m, payments, 2026, settings);
   assert.deepEqual(d, { club: { due: 2800, paid: 2800 }, indoor: { due: 3000, paid: 1500 }, due: 5800, paid: 4300, outstanding: 1500, status: 'part' });
-  assert.equal(C.duesFor(m, payments, 2024, settings).status, 'paid');
-  assert.equal(C.duesFor(m, [], 2025, settings).status, 'unpaid');
-  assert.equal(C.duesFor({ id: 'j', type: 'J', status: 'current', indoor: 'Free' }, [], 2025, settings).status, 'nofee');
-  assert.equal(C.duesFor(Object.assign({}, m, { status: 'left' }), [], 2025, settings).status, 'inactive');
+  assert.equal(C.duesFor(m, payments, 2025, settings).status, 'paid');
+  assert.equal(C.duesFor(m, [], 2026, settings).status, 'unpaid');
+  assert.equal(C.duesFor({ id: 'j', type: 'J', status: 'current', indoor: 'Free' }, [], 2026, settings).status, 'nofee');
+  assert.equal(C.duesFor(Object.assign({}, m, { status: 'left' }), [], 2026, settings).status, 'inactive');
   // overpaying the club sub does not cover the indoor sub
-  assert.equal(C.duesFor(m, [pay({ club: 5800 }, 2025)], 2025, settings).outstanding, 3000);
+  assert.equal(C.duesFor(m, [pay({ club: 5800 }, 2026)], 2026, settings).outstanding, 3000);
   // a payment without a membership year counts by its date
-  assert.equal(C.duesFor(m, [{ memberId: 'a', date: '2025-12-05', lines: { club: 2800, indoor: 3000 } }], 2025, settings).status, 'paid');
+  assert.equal(C.duesFor(m, [{ memberId: 'a', date: '2025-12-05', lines: { club: 2800, indoor: 3000 } }], 2026, settings).status, 'paid');
 });
 
 test('yearReport totals the year', () => {
@@ -120,13 +126,13 @@ test('yearReport totals the year', () => {
       { id: 'e', surname: 'Vale', firstName: 'Eve', type: 'S', status: 'not-renewed', indoor: 'N' },
     ],
     payments: [
-      { memberId: 'a', membershipYear: 2025, date: '2025-11-20', lines: { club: 2800, indoor: 3000, bmfa: 5100 }, method: 'BACS' },
-      { memberId: 'b', membershipYear: 2025, date: '2026-02-03', lines: { club: 1000 }, method: 'Cheque' },
-      { payer: 'J Nobody', membershipYear: 2025, date: '2026-03-01', lines: { indoorAdHoc: 500 }, method: 'BACS' },
-      { memberId: 'a', membershipYear: 2024, date: '2024-12-01', lines: { club: 2800 } },
+      { memberId: 'a', membershipYear: 2026, date: '2025-11-20', lines: { club: 2800, indoor: 3000, bmfa: 5100 }, method: 'BACS' },
+      { memberId: 'b', membershipYear: 2026, date: '2026-02-03', lines: { club: 1000 }, method: 'Cheque' },
+      { payer: 'J Nobody', membershipYear: 2026, date: '2026-03-01', lines: { indoorAdHoc: 500 }, method: 'BACS' },
+      { memberId: 'a', membershipYear: 2025, date: '2024-12-01', lines: { club: 2800 } },
     ],
   };
-  const r = C.yearReport(data, 2025);
+  const r = C.yearReport(data, 2026);
   assert.equal(r.currentCount, 4);
   assert.equal(r.paidCount, 2); // a paid, d no fee
   assert.equal(r.partCount, 1); // b owes £16 - £10
@@ -142,7 +148,7 @@ test('yearReport totals the year', () => {
   assert.equal(r.unlinked.length, 1);
   assert.deepEqual(r.notRenewed.map((m) => m.id), ['e']);
   assert.deepEqual(r.bmfaIssues.map((m) => m.id), ['b', 'c']); // b none recorded, c expires before 30 Nov 2026
-  assert.deepEqual(C.knownYears(data, new Date(2026, 0, 1)), [2025, 2024]);
+  assert.deepEqual(C.knownYears(data, new Date(2026, 0, 1)), [2026, 2025]);
 });
 
 test('member matching copes with the ways payers are written', () => {
@@ -181,19 +187,37 @@ test('parseCSV copes with quotes, newlines in fields, BOM and semicolons', () =>
 test('CSV exports have the spreadsheet columns', () => {
   const data = C.emptyData();
   data.members.push({ id: 'a', surname: 'Ashworth', initials: 'P', firstName: 'Peter', status: 'current', type: 'S', indoor: 'N' });
-  data.payments.push({ id: 'p', memberId: 'a', payer: 'P Ashworth', membershipYear: 2025, date: '2025-11-24', lines: { club: 2800 }, method: 'Cheque', confirmed: true });
-  const m = C.parseCSV(C.membersCSV(data.members, data, 2025));
+  data.payments.push({ id: 'p', memberId: 'a', payer: 'P Ashworth', membershipYear: 2026, date: '2025-11-24', lines: { club: 2800 }, method: 'Cheque', confirmed: true });
+  const m = C.parseCSV(C.membersCSV(data.members, data, 2026));
   assert.equal(m[0][0], 'Surname');
   assert.deepEqual(m[1].slice(-4), ['paid', '28.00', '28.00', '0.00']);
   const p = C.parseCSV(C.paymentsCSV(data.payments, data));
   assert.deepEqual(p[0].slice(0, 6), ['Membership year', 'Date', 'From', 'Member', 'Total paid', 'Club sub']);
-  assert.deepEqual(p[1].slice(0, 6), ['2025/26', '2025-11-24', 'P Ashworth', 'Ashworth P', '28.00', '28.00']);
+  assert.deepEqual(p[1].slice(0, 6), ['2026', '2025-11-24', 'P Ashworth', 'Ashworth P', '28.00', '28.00']);
+});
+
+test('version 1 files are converted to years named by the year they end in', () => {
+  const v1 = { format: 'club-membership', version: 1 };
+  const data = C.normaliseData({
+    settings: Object.assign({}, v1, { yearStartMonth: 12, feeSchedules: [{ fromYear: 2025, club: { S: 2800 }, indoor: 3000 }] }),
+    members: Object.assign({}, v1, { members: [] }),
+    payments: Object.assign({}, v1, { payments: [{ id: 'p', date: '2025-12-05', membershipYear: 2025, lines: { club: 2800 } }] }),
+  });
+  assert.equal(data.settings.feeSchedules[0].fromYear, 2026);
+  assert.equal(data.payments[0].membershipYear, 2026);
+  // current files are left alone
+  const again = C.normaliseData({
+    settings: JSON.parse(C.serialise(data)['settings.json']),
+    payments: JSON.parse(C.serialise(data)['payments.json']),
+  });
+  assert.equal(again.payments[0].membershipYear, 2026);
+  assert.equal(again.settings.feeSchedules[0].fromYear, 2026);
 });
 
 test('serialise and normaliseData round-trip', () => {
   const data = C.emptyData();
   data.members.push({ id: 'm1', surname: 'B', firstName: 'A', status: 'current' });
-  data.payments.push({ id: 'p1', memberId: 'm1', date: '2025-01-01', membershipYear: 2024, lines: { club: 100 } });
+  data.payments.push({ id: 'p1', memberId: 'm1', date: '2025-01-01', membershipYear: 2025, lines: { club: 100 } });
   const files = C.serialise(data);
   const back = C.normaliseData({
     settings: JSON.parse(files['settings.json']),

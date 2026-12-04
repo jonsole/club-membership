@@ -162,18 +162,15 @@
     return it ? it.key : null;
   }
 
-  /** "Receipts from members '25-'26" -> 2025. Falls back to the commonest year of the dates. */
-  function detectPaymentsYear(sheets, settings) {
+  /** "Receipts from members '25-'26" -> 2026. Looks only at the title in each sheet's first row. */
+  function detectPaymentsYear(sheets) {
     for (const s of sheets) {
-      for (const row of s.rows.slice(0, 3)) {
-        for (const v of row || []) {
-          const m = String(v == null ? '' : v).match(/(?:^|\D)'?(\d{2}|\d{4})\s*[-–\/]\s*'?(\d{2}|\d{4})(?:\D|$)/);
-          if (m) {
-            const a = +m[1] % 100, b = +m[2] % 100;
-            if ((a + 1) % 100 === b) return 2000 + a;
-          }
+      for (const v of (s.rows[0] || [])) {
+        const m = String(v == null ? '' : v).match(/'?(\d{2}|\d{4})\s*[-–\/]\s*'?(\d{2}|\d{4})(?!\d)/g) || [];
+        for (const span of m) {
+          const y = C.parseMembershipYear(span);
+          if (y) return y;
         }
-        break; // only look at the title of each sheet's first row
       }
     }
     return null;

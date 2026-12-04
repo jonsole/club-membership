@@ -16,7 +16,9 @@
   'use strict';
 
   const FORMAT = 'club-membership';
-  const VERSION = 1;
+  // Version 2: membership years are named by the year they end in (2027), not
+  // the year they start in (2026). normaliseData converts version 1 files.
+  const VERSION = 2;
 
   /*
    * Defaults follow the club's spreadsheets: a December-November membership
@@ -51,7 +53,7 @@
     // after it. Amounts in pence.
     feeSchedules: [
       {
-        fromYear: 2025,
+        fromYear: 2026,
         club: { S: 2800, J: 0, H: 0 },
         // New members pay a twelfth of the club sub for each remaining complete month.
         clubProRata: true,
@@ -61,7 +63,7 @@
         indoorByMonth: [3000, 2600, 2100, 1700, 1500, 1500, 1500, 1500, 1500, 1200, 800, null],
       },
       {
-        fromYear: 2026,
+        fromYear: 2027,
         club: { S: 2800, J: 0, H: 0 },
         clubProRata: true,
         indoor: 2200,
@@ -234,29 +236,37 @@
     return m >= 1 && m <= 12 ? m : 1;
   }
 
-  /** The membership year (identified by its starting calendar year) a date falls in. */
+  /*
+   * A membership year is named after the calendar year it mostly falls in:
+   * with a December start, 1 Dec 2026 - 30 Nov 2027 is "2027".
+   */
   function membershipYearOf(iso, settings) {
     const [y, m] = iso.split('-').map(Number);
-    return m >= startMonth(settings) ? y : y - 1;
+    const sm = startMonth(settings);
+    return sm > 1 && m >= sm ? y + 1 : y;
   }
 
   /** { from, to } ISO dates; `to` is exclusive. */
   function yearRange(year, settings) {
     const sm = startMonth(settings);
-    return { from: year + '-' + pad(sm) + '-01', to: (year + 1) + '-' + pad(sm) + '-01' };
+    const first = sm > 1 ? year - 1 : year;
+    return { from: first + '-' + pad(sm) + '-01', to: (first + 1) + '-' + pad(sm) + '-01' };
   }
 
-  function yearLabel(year, settings) {
-    if (startMonth(settings) === 1) return String(year);
-    return year + '/' + String((year + 1) % 100).padStart(2, '0');
+  function yearLabel(year) {
+    return String(year);
   }
 
-  /** Parse '2025', '2025/26', '2025-2026', '25/26' into the starting year. */
+  /** Parse '2027', or a span such as '2026/27', '26-27' or "'26-'27", into the year's name (2027). */
   function parseMembershipYear(input) {
-    const s = String(input == null ? '' : input).trim();
+    const s = String(input == null ? '' : input).trim().replace(/'/g, '');
     let m;
-    if ((m = s.match(/^(\d{4})(\s*[-/]\s*\d{2,4})?$/))) return +m[1];
-    if ((m = s.match(/^(\d{2})\s*[-/]\s*\d{2}$/))) return expandYear(+m[1]);
+    if ((m = s.match(/^(\d{4})$/))) return +m[1];
+    if ((m = s.match(/^(\d{2}|\d{4})\s*[-/–]\s*(\d{2}|\d{4})$/))) {
+      const a = expandYear(+m[1]);
+      const b = +m[2] < 100 ? Math.floor(a / 100) * 100 + +m[2] : +m[2];
+      return b === a + 1 ? b : null;
+    }
     return null;
   }
 
@@ -554,11 +564,20 @@
   }
 
   /** Validate and fill in defaults for data read from the three JSON files. */
+  function fileVersion(v) {
+    return v && !Array.isArray(v) && v.version ? +v.version : 1;
+  }
+
+  /** Validate and fill in defaults for data read from the three JSON files. */
   function normaliseData(raw) {
     const data = emptyData();
+    // Version 1 files named a December-November year by its starting year.
+    const shift = (v) => (raw[v] && fileVersion(raw[v]) < 2 && startMonth(raw.settings || DEFAULT_SETTINGS) > 1 ? 1 : 0);
     if (raw.settings) {
       data.settings = Object.assign(clone(DEFAULT_SETTINGS), raw.settings);
       delete data.settings.format; delete data.settings.version;
+      const d = shift('settings');
+      if (d) data.settings.feeSchedules = data.settings.feeSchedules.map((f) => Object.assign({}, f, { fromYear: f.fromYear + d }));
     }
     const list = (v, key) => {
       if (!v) return [];
@@ -567,10 +586,13 @@
       throw new Error(`${key}.json does not contain a "${key}" list`);
     };
     data.members = list(raw.members, 'members').map((m) => Object.assign({ status: 'current' }, m, { id: m.id || uid('m') }));
+    const pd = shift('payments');
     data.payments = list(raw.payments, 'payments').map((p) => {
       const lines = {};
       for (const k in p.lines || {}) if (p.lines[k]) lines[k] = Math.round(+p.lines[k] || 0);
-      return Object.assign({}, p, { id: p.id || uid('p'), lines });
+      const out = Object.assign({}, p, { id: p.id || uid('p'), lines });
+      if (pd && out.membershipYear != null && out.membershipYear !== '') out.membershipYear = +out.membershipYear + pd;
+      return out;
     });
     return data;
   }
