@@ -556,6 +556,27 @@
   }
 
   /**
+   * Sort rows by a column. valueOf(row) gives a number or string; numbers sort
+   * numerically, strings alphabetically with digits in order ("2" before
+   * "10"), and blank values always go last whichever way you sort. Ties keep
+   * the order given by tie(a, b), if any. Returns a new array.
+   */
+  function sortRows(rows, valueOf, dir, tie) {
+    const blank = (v) => v == null || v === '';
+    return rows.slice().sort((a, b) => {
+      const va = valueOf(a), vb = valueOf(b);
+      if (blank(va) || blank(vb)) {
+        if (blank(va) && blank(vb)) return tie ? tie(a, b) : 0;
+        return blank(va) ? 1 : -1;
+      }
+      const c = typeof va === 'number' && typeof vb === 'number'
+        ? va - vb
+        : String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' });
+      return c ? c * (dir < 0 ? -1 : 1) : (tie ? tie(a, b) : 0);
+    });
+  }
+
+  /**
    * Where a member stands with the BMFA, from their recorded expiry date:
    * 'none' (no expiry recorded), 'expired' (before today), 'lapsing' (expires
    * before the end of the membership year) or 'ok'.
@@ -736,7 +757,7 @@
     membershipYearOf, yearRange, yearLabel, yearEnd, parseMembershipYear, currentMembershipYear,
     itemList, typeName, statusName, feeSchedule, monthsRemaining, joinedInYear, duesDue,
     paymentYear, paymentTotal, paymentsForYear, duesFor, yearReport, knownYears,
-    parseCSV, toCSV, memberIndex, matchMember, bmfaState, mergeMembers,
+    parseCSV, toCSV, memberIndex, matchMember, sortRows, bmfaState, mergeMembers,
     emptyData, normaliseData, serialise, membersCSV, paymentsCSV,
   };
 });

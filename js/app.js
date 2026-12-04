@@ -20,6 +20,8 @@
     saveTimer: null,
     lastSaved: null,
     saveError: null,
+    memberSort: { key: 'name', dir: 1 },
+    paymentSort: { key: 'date', dir: -1 },
     // Each list holds the values to show; an empty list means any.
     memberFilter: { q: '', status: ['current'], type: [], dues: [], indoor: [], bmfa: [] },
     paymentFilter: { q: '', method: '', unlinked: false, unconfirmed: false },
@@ -410,6 +412,35 @@
 
   const anyOf = (list, v) => !list.length || list.includes(v);
 
+  /** A column header that sorts on click (or Enter). `sort` is { key, dir }, edited in place. */
+  function sortTh(label, key, sort, redraw, cls) {
+    const active = sort.key === key;
+    const click = () => {
+      if (active) sort.dir = -sort.dir;
+      else { sort.key = key; sort.dir = cls === 'num' ? -1 : 1; } // numbers start largest first
+      redraw();
+    };
+    return h('th', {
+      class: `sortable ${cls || ''}`.trim(), tabindex: '0', onclick: click,
+      onkeydown: (e) => { if (e.key === 'Enter') click(); },
+      'aria-sort': active ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none',
+    }, label, active ? (sort.dir > 0 ? ' ▲' : ' ▼') : null);
+  }
+
+  const DUES_ORDER = { unpaid: 0, part: 1, paid: 2, nofee: 3 };
+  const MEMBER_SORT = {
+    name: null, // by surname, handled by the tie-break
+    type: ({ m }) => C.typeName(m.type, st()),
+    indoor: ({ m }) => m.indoor,
+    club: ({ dues }) => dues.club.due - dues.club.paid,
+    indoorSub: ({ dues }) => dues.indoor.due - dues.indoor.paid,
+    dues: ({ dues }) => DUES_ORDER[dues.status],
+    bmfaNo: ({ m }) => m.bmfaNumber,
+    bmfaExpires: ({ m }) => m.bmfaExpires,
+    email: ({ m }) => m.email,
+    phone: ({ m }) => m.phone,
+  };
+
   function filteredMembers() {
     const f = state.memberFilter;
     const q = C.norm(f.q);
@@ -429,8 +460,10 @@
       if (!anyOf(f.dues, dues.status)) continue;
       rows.push({ m, dues });
     }
-    rows.sort((a, b) => C.compareMembers(a.m, b.m));
-    return rows;
+    const byName = (a, b) => C.compareMembers(a.m, b.m);
+    const s = state.memberSort;
+    if (!MEMBER_SORT[s.key]) return rows.sort((a, b) => byName(a, b) * s.dir);
+    return C.sortRows(rows, MEMBER_SORT[s.key], s.dir, byName);
   }
 
   function renderMembers() {
@@ -491,8 +524,10 @@
         h('td', { class: 'nowrap' }, m.phone || '')));
     }
     box.append(h('div', { class: 'table-wrap' }, h('table', null,
-      h('thead', null, h('tr', null, ['Name', 'Type', 'Indoor', 'Club sub', 'Indoor sub', 'Dues', 'BMFA no.', 'BMFA expires', 'Email', 'Tel']
-        .map((t, i) => h('th', { class: i === 3 || i === 4 ? 'num' : '' }, t)))),
+      h('thead', null, h('tr', null, [
+        ['Name', 'name'], ['Type', 'type'], ['Indoor', 'indoor'], ['Club sub', 'club', 'num'], ['Indoor sub', 'indoorSub', 'num'],
+        ['Dues', 'dues'], ['BMFA no.', 'bmfaNo'], ['BMFA expires', 'bmfaExpires'], ['Email', 'email'], ['Tel', 'phone'],
+      ].map(([t, k, cls]) => sortTh(t, k, state.memberSort, () => drawMemberTable(box), cls)))),
       tbody)));
     if (!rows.length) box.append(h('p', { class: 'muted' }, state.data.members.length ? 'No members match.' : 'No members yet. Use Import to load your membership spreadsheet, or Add member.'));
   }
@@ -788,8 +823,16 @@
 
   function drawPaymentTable(box) {
     clear(box);
-    const list = filteredPayments();
     const byId = new Map(state.data.members.map((m) => [m.id, m]));
+    const ps = state.paymentSort;
+    const paymentValue = {
+      date: (p) => p.date, from: (p) => p.payer,
+      member: (p) => { const m = byId.get(p.memberId); return m && C.listName(m); },
+      total: (p) => C.paymentTotal(p), method: (p) => p.method,
+      conf: (p) => (p.confirmed ? 1 : 0), notes: (p) => p.notes,
+    };
+    const valueOf = ps.key.startsWith('item:') ? (p) => p.lines[ps.key.slice(5)] || null : paymentValue[ps.key];
+    const list = C.sortRows(filteredPayments(), valueOf, ps.dir, (a, b) => (b.date || '').localeCompare(a.date || ''));
     const all = C.itemList(st());
     const yearPayments = C.paymentsForYear(state.data.payments, state.year, st());
     const items = all.filter((i) => i.key === 'club' || i.key === 'indoor' || yearPayments.some((p) => p.lines[i.key]));
@@ -813,8 +856,11 @@
     }
     box.append(h('p', { class: 'muted small' }, `${list.length} payment${list.length === 1 ? '' : 's'} for membership year ${yearText(state.year)}.`));
     box.append(h('div', { class: 'table-wrap' }, h('table', null,
-      h('thead', null, h('tr', null, h('th', null, 'Date'), h('th', null, 'From'), h('th', null, 'Member'),
-        items.map((i) => h('th', { class: 'num' }, i.name)), h('th', { class: 'num' }, 'Total'), h('th', null, 'Method'), h('th', null, 'Conf.'), h('th', null, 'Notes'))),
+      h('thead', null, h('tr', null, [
+        ['Date', 'date'], ['From', 'from'], ['Member', 'member'],
+        ...items.map((i) => [i.name, 'item:' + i.key, 'num']),
+        ['Total', 'total', 'num'], ['Method', 'method'], ['Conf.', 'conf'], ['Notes', 'notes'],
+      ].map(([t, k, cls]) => sortTh(t, k, ps, () => drawPaymentTable(box), cls)))),
       tbody,
       h('tfoot', null, h('tr', null, h('td', { colspan: 3 }, 'Totals'), items.map((i) => h('td', { class: 'num' }, money(totals[i.key] || 0))),
         h('td', { class: 'num' }, money(grand)), h('td', { colspan: 3 }))))));

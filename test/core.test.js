@@ -271,3 +271,13 @@ test('bmfaState classifies a member by their BMFA expiry', () => {
   assert.equal(s('2027-03-31'), 'lapsing');
   assert.equal(s('2027-11-30'), 'ok');
 });
+
+test('sortRows sorts numbers and text, keeps blanks last and breaks ties', () => {
+  const rows = [{ n: 'b', v: 10 }, { n: 'a', v: 2 }, { n: 'c', v: null }, { n: 'd', v: 2 }];
+  const names = (dir) => C.sortRows(rows, (r) => r.v, dir, (x, y) => x.n.localeCompare(y.n)).map((r) => r.n).join('');
+  assert.equal(names(1), 'adbc');
+  assert.equal(names(-1), 'badc'); // blank still last
+  const ids = [{ s: 'A10' }, { s: 'A9' }, { s: '' }, { s: 'a1' }];
+  assert.deepEqual(C.sortRows(ids, (r) => r.s, 1).map((r) => r.s), ['a1', 'A9', 'A10', '']);
+  assert.equal(rows[0].n, 'b'); // input untouched
+});

@@ -191,3 +191,6 @@ ul.compact { margin: .3rem 0; padding-left: 1.2rem; }
   .table-wrap { max-height: none; overflow: visible; border: 0; }
   main { padding: 0; }
 }
+
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--text); }

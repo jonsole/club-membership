@@ -99,6 +99,19 @@ async function sampleData(browser, url, errors) {
   await tick('Dues', 'Unpaid');
   assert.ok((await shown()) >= paidCurrentAndLeft, 'ticking Unpaid as well adds members');
   console.log('ok  members: multi-select filters combine');
+
+  // Clicking a column header sorts; clicking again reverses.
+  const emails = () => page.locator('tbody tr.clickable td:nth-child(9)').allInnerTexts();
+  const header = page.locator('th.sortable', { hasText: 'Email' });
+  await header.click();
+  assert.equal(await header.getAttribute('aria-sort'), 'ascending');
+  const up = (await emails()).filter(Boolean);
+  assert.deepEqual(up, [...up].sort((a, b) => a.localeCompare(b)));
+  await header.click();
+  assert.equal(await header.getAttribute('aria-sort'), 'descending');
+  const down = (await emails()).filter(Boolean);
+  assert.deepEqual(down, [...up].reverse());
+  console.log('ok  members: column headers sort');
   await page.context().close();
 }
 
