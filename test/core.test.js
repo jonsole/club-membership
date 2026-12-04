@@ -75,6 +75,8 @@ test('default fees: indoor sub £30 in 2025/26, £22 from 2026/27; juniors pay n
   assert.deepEqual(C.duesDue(m, 2026, settings), { club: 2800, indoor: 2200 });
   assert.deepEqual(C.duesDue(Object.assign({}, m, { joined: '2027-02-10' }), 2026, settings), { club: 2300, indoor: 1900 });
   assert.deepEqual(C.duesDue({ type: 'J', indoor: 'Y' }, 2026, settings), { club: 0, indoor: 2200 });
+  // joining in December, the renewal month, is the full year and the full indoor season
+  assert.deepEqual(C.duesDue(Object.assign({}, m, { joined: '2026-12-10' }), 2026, settings), { club: 2800, indoor: 2200 });
 });
 
 test('fee schedules apply from their year onwards', () => {

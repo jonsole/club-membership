@@ -58,7 +58,7 @@
         indoor: 3000,
         // Indoor sub for someone starting in each month, January first.
         // null means the full fee.
-        indoorByMonth: [3000, 2600, 2100, 1700, 1500, 1500, 1500, 1500, 1500, 1200, 800, 300],
+        indoorByMonth: [3000, 2600, 2100, 1700, 1500, 1500, 1500, 1500, 1500, 1200, 800, null],
       },
       {
         fromYear: 2026,
@@ -66,7 +66,7 @@
         clubProRata: true,
         indoor: 2200,
         // The same per-session reduction as the "Indoor flyer" sheet, from £22.
-        indoorByMonth: [2200, 1900, 1600, 1300, 1100, 1100, 1100, 1100, 1100, 900, 600, 200],
+        indoorByMonth: [2200, 1900, 1600, 1300, 1100, 1100, 1100, 1100, 1100, 900, 600, null],
       },
     ],
     paymentMethods: ['BACS', 'Cheque', 'Cash'],
@@ -322,7 +322,8 @@
     if (member.indoor === 'Y') {
       indoor = sched.indoor || 0;
       const byMonth = sched.indoorByMonth || [];
-      if (isNew && byMonth[joinMonth - 1] != null) indoor = byMonth[joinMonth - 1];
+      // Joining in the renewal month means signing up for the whole coming season.
+      if (isNew && joinMonth !== startMonth(settings) && byMonth[joinMonth - 1] != null) indoor = byMonth[joinMonth - 1];
     }
     return { club, indoor };
   }

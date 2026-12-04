@@ -1052,7 +1052,8 @@
       draft.feeSchedules.sort((a, b) => a.fromYear - b.fromYear).forEach((s, si) => {
         s.club = s.club || {};
         s.indoorByMonth = s.indoorByMonth || [];
-        fp.append(h('fieldset', null, h('legend', null, `From ${C.yearLabel(s.fromYear, draft)}`),
+        const r = C.yearRange(s.fromYear, draft);
+        fp.append(h('fieldset', null, h('legend', null, `From ${C.yearLabel(s.fromYear, draft)}: renewals from ${C.formatDate(r.from, draft)}`),
           h('div', { class: 'fields' },
             h('label', null, 'Applies from membership year', h('input', { type: 'number', value: s.fromYear, oninput: (e) => { s.fromYear = +e.target.value; } })),
             draft.membershipTypes.map((t) => h('label', null, `Club sub: ${t.name || t.code}`, moneyInput(s.club[t.code], (v) => { s.club[t.code] = C.parseMoney(v) || 0; }))),
@@ -1060,10 +1061,11 @@
           h('div', { class: 'checks' }, h('label', null,
             h('input', { type: 'checkbox', checked: !!s.clubProRata, onchange: (e) => { s.clubProRata = e.target.checked; } }),
             'New members pay a twelfth of the club sub for each remaining month of the year, including the month they join')),
-          h('p', { class: 'small muted', style: 'margin-top:.8rem' }, 'Indoor sub for a new member who joins in each month (leave blank for the full fee):'),
+          h('p', { class: 'small muted', style: 'margin-top:.8rem' }, 'Indoor sub for a new member who joins in each month (leave blank for the full fee). Joining in the renewal month is always the full fee:'),
           h('table', { class: 'month-table' }, h('tbody', null,
             [0, 6].map((start) => h('tr', null, MONTH_NAMES.slice(start, start + 6).map((mn, j) => {
               const i = start + j;
+              if (i === draft.yearStartMonth - 1) return h('td', null, h('div', { class: 'small muted' }, mn.slice(0, 3)), h('div', { class: 'small' }, 'full fee'));
               return h('td', null, h('div', { class: 'small muted' }, mn.slice(0, 3)),
                 moneyInput(s.indoorByMonth[i], (v) => { const p = C.parseMoney(v); s.indoorByMonth[i] = v.trim() === '' || p == null ? null : p; }));
             }))))),
