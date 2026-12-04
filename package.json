@@ -4,9 +4,13 @@
   "private": true,
   "description": "Browser app for managing flying club membership and payments, stored in JSON files",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/",
+    "e2e": "node tools/e2e.js"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
   }
 }

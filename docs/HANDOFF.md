@@ -16,9 +16,11 @@ figures reconcile with them:
   £4,586.95.
 - 115 of 118 current members paid for 2026, with £127 outstanding.
 
-All 18 unit tests pass (`npm test`). An end-to-end check (driving the page in
-headless Chromium through sample data, import, auto-save to a folder and
-reopening it) passed but is **not** in the repository. See "Next steps".
+All unit tests pass (`npm test`). An end-to-end check in headless Chromium
+(`npm install`, `npx playwright install chromium`, then `npm run e2e`; script in
+`tools/e2e.js`) covers sample data, every tab, recording a payment, importing
+made-up workbooks into a folder and reopening it. The workbook builders are
+shared in `test/fixtures.js`.
 
 ## Getting started in VS Code
 
@@ -161,16 +163,6 @@ Importer behaviour worth knowing:
 
 ## Suggested next steps
 
-1. **Add the end-to-end check to the repository.** For example,
-   `tools/e2e.js` using Playwright:
-   - load the page;
-   - click **Try it**, open a member, record a payment with "Fill in subs
-     owed", and check the badge turns to Paid;
-   - visit each tab and check for page errors;
-   - for folder mode, stub `window.showDirectoryPicker` with
-     `navigator.storage.getDirectory()` (the origin-private file system has the
-     same handle API), import made-up `.xlsx` files (the generator in
-     `test/import.test.js` can be reused), and check the JSON files are written.
-2. Ask the user how the club counts new members (see above).
-3. Consider recording BMFA outgoings and a reconciliation report.
-4. Consider an "update members" import that merges rather than replaces.
+1. Ask the user how the club counts new members (see above).
+2. Consider recording BMFA outgoings and a reconciliation report.
+3. Consider an "update members" import that merges rather than replaces.
