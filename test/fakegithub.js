@@ -37,7 +37,8 @@ function fakeGitHub(opts) {
     const body = bodyText ? JSON.parse(bodyText) : {};
     const notFound = { status: 404, json: { message: 'Not Found' } };
 
-    if (method === 'GET' && path === base) return { status: 200, json: { default_branch: branch } };
+    if (method === 'GET' && path === base) return { status: 200, json: { default_branch: branch, permissions: { pull: true, push: !opts.readOnly } } };
+    if (opts.readOnly && method !== 'GET') return { status: 403, json: { message: 'Resource not accessible by personal access token' } };
     if (method === 'GET' && path === `${base}/git/ref/heads/${branch}`) {
       return headSha ? { status: 200, json: { object: { sha: headSha } } } : { status: 404, json: { message: 'Not Found' } };
     }

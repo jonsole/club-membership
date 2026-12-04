@@ -44,6 +44,10 @@ GitHub repository*, enter `owner/name` and paste an access token.
 - Create a *fine-grained* token (GitHub → Settings → Developer settings),
   limited to that one repository, with **Contents: read and write**, and an
   expiry date.
+- A token with **Contents: read-only** also works: the app opens in **Read only**
+  mode, where you can browse, filter and export but not add, edit, import or
+  change the passphrase. Good for a phone or a committee member who only looks
+  things up. (The passphrase is still needed to open the data.)
 - The token is kept in this browser only. On a shared computer use
   **Forget token**.
 - Changes save about 5 seconds after you stop editing (or click **Save now**).

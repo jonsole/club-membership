@@ -84,3 +84,16 @@ test('the optional folder is used for every file', async () => {
   assert.ok(gh.head().files.has('club/settings.json'));
   assert.ok(!gh.head().files.has('settings.json'));
 });
+
+test('a read-only token loads the data but cannot save', async () => {
+  const { store } = setup({ readOnly: true });
+  await store.load();
+  assert.equal(store.canWrite, false);
+  await assert.rejects(store.save({ 'members.json': '{"members":[1]}\n' }), (e) => e.status === 403);
+});
+
+test('a token that can write is reported as such', async () => {
+  const { store } = setup();
+  await store.load();
+  assert.equal(store.canWrite, true);
+});

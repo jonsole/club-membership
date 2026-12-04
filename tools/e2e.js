@@ -250,6 +250,62 @@ async function githubMode(browser, url, errors) {
   await page2.context().close();
 }
 
+/** A repository holding made-up encrypted data, as the app would have saved it. */
+async function encryptedRepo(extra) {
+  const c = await Cryptor.create(PASS);
+  const members = { format: 'club-membership', version: 2, members: [{ id: 'a', surname: 'Readable', initials: 'A', status: 'current', type: 'S', indoor: 'N' }] };
+  const payments = { format: 'club-membership', version: 2, payments: [] };
+  const files = {
+    'members.json': JSON.stringify(await c.seal('members.json', JSON.stringify(members))),
+    'payments.json': JSON.stringify(await c.seal('payments.json', JSON.stringify(payments))),
+    'settings.json': JSON.stringify({ format: 'club-membership', version: 2, clubName: 'Made-up club' }),
+  };
+  return fakeGitHub(Object.assign({ owner: 'club', repo: 'data', token: 'tok-123', files }, extra));
+}
+
+async function passphraseAndReadOnly(browser, url, errors) {
+  // Changing the passphrase re-encrypts the files with the new one.
+  const gh = await encryptedRepo();
+  const page = await newPage(browser, url, errors, false, routeGitHub(gh));
+  await connectGitHub(page);
+  await unlockWith(page, PASS);
+  await page.locator('tr.clickable', { has: page.locator('strong', { hasText: 'Readable' }) }).waitFor();
+  await page.click('#tabs button[data-view="settings"]');
+  await page.getByRole('button', { name: 'Change passphrase…' }).click();
+  await setPassphrase(page, 'a different passphrase');
+  await page.getByRole('button', { name: 'Save now' }).click();
+  await page.waitForFunction(() => /^Saved to club\/data/.test(document.getElementById('save-status').textContent));
+  const env = JSON.parse(gh.head().files.get('members.json'));
+  await assert.rejects(Cryptor.forEnvelope(PASS, env).then((c) => c.open('members.json', env)), 'the old passphrase no longer opens it');
+  const c2 = await Cryptor.forEnvelope('a different passphrase', env);
+  assert.equal(JSON.parse(await c2.open('members.json', env)).members[0].surname, 'Readable');
+  console.log('ok  github: changing the passphrase re-encrypts the data');
+  await page.context().close();
+
+  // A read-only token opens the data but cannot change it.
+  const ro = await encryptedRepo({ readOnly: true });
+  const before = ro.head().files.get('members.json');
+  const page2 = await newPage(browser, url, errors, false, routeGitHub(ro));
+  await connectGitHub(page2);
+  await unlockWith(page2, PASS);
+  await page2.locator('tr.clickable', { has: page2.locator('strong', { hasText: 'Readable' }) }).waitFor();
+  await page2.getByText('Read only: club/data').waitFor();
+  assert.equal(await page2.getByRole('button', { name: 'Add member' }).isVisible(), false, 'no Add member');
+  assert.equal(await page2.locator('#tabs button[data-view="import"]').isVisible(), false, 'no Import tab');
+  await page2.locator('tr.clickable').first().click();
+  assert.equal(await page2.locator('dialog input[type=text]').first().isDisabled(), true, 'member fields locked');
+  assert.equal(await page2.getByRole('button', { name: 'Save', exact: true }).isVisible(), false, 'no Save in the member dialog');
+  await page2.locator('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await page2.click('#tabs button[data-view="payments"]');
+  assert.equal(await page2.getByRole('button', { name: 'Record payment' }).isVisible(), false, 'no Record payment');
+  await page2.click('#tabs button[data-view="settings"]');
+  assert.equal(await page2.getByRole('button', { name: 'Change passphrase…' }).count(), 0, 'no passphrase change');
+  assert.equal(await page2.getByRole('button', { name: 'Save settings' }).isDisabled(), true, 'settings locked');
+  assert.equal(ro.head().files.get('members.json'), before, 'nothing was written');
+  console.log('ok  github: a read-only token opens the data with editing switched off');
+  await page2.context().close();
+}
+
 async function folderMode(browser, url, errors) {
   const page = await newPage(browser, url, errors, true);
   await page.getByRole('button', { name: 'Choose folder…' }).click();
@@ -302,6 +358,7 @@ async function folderMode(browser, url, errors) {
     await sampleData(browser, url, errors);
     await folderMode(browser, url, errors);
     await githubMode(browser, url, errors);
+    await passphraseAndReadOnly(browser, url, errors);
     assert.deepEqual(errors, [], 'no page errors or console errors');
     console.log('e2e passed');
   } catch (e) {

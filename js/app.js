@@ -167,7 +167,19 @@
     return dlg;
   }
 
-  function dialogFrame(title, body, buttons, headerExtra) {
+  /** `edit` marks a dialog for changing data: with a read-only token its fields are locked and Cancel becomes Close. */
+  function dialogFrame(title, body, buttons, headerExtra, edit) {
+    const form = dialogForm(title, body, buttons, headerExtra);
+    if (edit && state.readOnly) lockFields(form);
+    return form;
+  }
+
+  function lockFields(root) {
+    root.querySelectorAll('input, select, textarea, button').forEach((el) => { el.disabled = true; });
+    root.querySelectorAll('footer button').forEach((b) => { if (b.textContent === 'Cancel') { b.disabled = false; b.textContent = 'Close'; } });
+  }
+
+  function dialogForm(title, body, buttons, headerExtra) {
     return h('form', { class: 'dlg', method: 'dialog', onsubmit: (e) => e.preventDefault() },
       h('header', null, h('h2', null, title), headerExtra),
       h('div', { class: 'body' }, body),
@@ -183,6 +195,7 @@
   }
 
   function changed() {
+    if (state.readOnly) return;
     state.version++;
     updateSaveStatus();
     const delay = autosaveDelay();
@@ -198,7 +211,7 @@
 
   async function saveNow() {
     if (!state.store || state.saving || !isDirty()) return;
-    if (state.store.kind === 'memory') return;
+    if (state.store.kind === 'memory' || state.readOnly) return;
     state.saving = true;
     updateSaveStatus();
     const v = state.version;
@@ -250,6 +263,11 @@
     if (!state.store) return;
     el.className = 'save-status';
     const kind = state.store.kind;
+    if (state.readOnly) {
+      btn.hidden = true;
+      el.textContent = 'Read only: ' + state.store.name;
+      return;
+    }
     btn.hidden = !(kind === 'files' || state.saveError || (kind === 'github' && isDirty()));
     btn.textContent = kind === 'files' ? 'Download files' : 'Save now';
     if (kind === 'memory') {
@@ -547,6 +565,10 @@
       if (!state.data) renderStart('These files are encrypted, and encryption is only supported for data kept in GitHub. Open them from the GitHub repository instead.');
       return false;
     }
+    if (github && store.canWrite === false && !existing && !['members', 'payments'].some((k) => K.isEncrypted(raw[k]))) {
+      if (!state.data) renderStart('This token can only read, and the data in this repository is not encrypted yet. Open it once with a read and write token to encrypt it.');
+      return false;
+    }
     const opened = await unlock(raw, existing);
     if (!opened) {
       if (!state.data) renderStart('Not opened: the passphrase is needed to read the encrypted files.');
@@ -579,6 +601,8 @@
       return;
     }
     state.store = store;
+    state.readOnly = store.kind === 'github' && store.canWrite === false;
+    document.body.classList.toggle('readonly', state.readOnly);
     state.cryptor = cryptor || null;
     state.data = data;
     state.version = state.savedVersion = 0;
@@ -622,7 +646,10 @@
     $('club-name').textContent = st().clubName || 'Club Membership';
     document.title = (st().clubName || 'Club') + ' membership';
     renderYearSelect();
-    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
+    document.querySelectorAll('#tabs button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.view === state.view);
+      b.hidden = !!state.readOnly && b.dataset.view === 'import';
+    });
     clear(main);
     ({ members: renderMembers, payments: renderPayments, reports: renderReports, import: renderImport, settings: renderSettings })[state.view]();
   }
@@ -705,7 +732,7 @@
       h('span', { class: 'grow' }),
       h('button', { class: 'btn', onclick: () => copyText(emailsOf(filteredMembers().map((r) => r.m)), 'email addresses of the members shown') }, 'Copy emails'),
       h('button', { class: 'btn', onclick: () => exportCSV(`members-${safeName(yearText(state.year))}.csv`, C.membersCSV(filteredMembers().map((r) => r.m), state.data, state.year)) }, 'Export CSV'),
-      h('button', { class: 'btn primary', onclick: () => openMember(null) }, 'Add member')));
+      h('button', { class: 'btn primary write', onclick: () => openMember(null) }, 'Add member')));
     main.append(tableBox);
     refresh();
   }
@@ -849,11 +876,11 @@
       return dialogFrame(isNew ? 'Add member' : memberLabel(member),
         [err, ageNote, pay, sections, extras],
         [
-          isNew ? null : h('button', { type: 'button', class: 'btn danger left', onclick: del }, 'Delete'),
+          isNew ? null : h('button', { type: 'button', class: 'btn danger left write', onclick: del }, 'Delete'),
           h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
-          h('button', { type: 'button', class: 'btn primary', onclick: save }, isNew ? 'Add member' : 'Save'),
+          h('button', { type: 'button', class: 'btn primary write', onclick: save }, isNew ? 'Add member' : 'Save'),
         ],
-        isNew ? null : badge(C.duesFor(member, state.data.payments, state.year, st()).status));
+        isNew ? null : badge(C.duesFor(member, state.data.payments, state.year, st()).status), true);
     });
   }
 
@@ -1006,10 +1033,10 @@
         done();
       };
       return dialogFrame(isNew ? 'Record a payment' : 'Payment', body, [
-        isNew ? null : h('button', { type: 'button', class: 'btn danger left', onclick: del }, 'Delete'),
+        isNew ? null : h('button', { type: 'button', class: 'btn danger left write', onclick: del }, 'Delete'),
         h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
-        h('button', { type: 'button', class: 'btn primary', onclick: save }, isNew ? 'Record payment' : 'Save'),
-      ]);
+        h('button', { type: 'button', class: 'btn primary write', onclick: save }, isNew ? 'Record payment' : 'Save'),
+      ], null, true);
     });
   }
 
@@ -1042,7 +1069,7 @@
       h('label', null, h('input', { type: 'checkbox', checked: f.unconfirmed, onchange: (e) => { f.unconfirmed = e.target.checked; refresh(); } }), ' Not confirmed'),
       h('span', { class: 'grow' }),
       h('button', { class: 'btn', onclick: () => exportCSV(`payments-${safeName(yearText(state.year))}.csv`, C.paymentsCSV(filteredPayments().slice().reverse(), state.data)) }, 'Export CSV'),
-      h('button', { class: 'btn primary', onclick: () => openPayment(null) }, 'Record payment')));
+      h('button', { class: 'btn primary write', onclick: () => openPayment(null) }, 'Record payment')));
     main.append(box);
     refresh();
   }
@@ -1378,6 +1405,7 @@
       refresh();
       toast('Passphrase changed. The files are being saved with it.');
     };
+    if (state.readOnly) return h('div', { class: 'panel' }, h('h3', null, 'Data encryption'), h('p', null, '🔒 Always on for data kept in GitHub. The passphrase can only be changed with a read and write token.'));
     return h('div', { class: 'panel' }, h('h3', null, 'Data encryption'),
       h('p', null, '🔒 Always on for data kept in GitHub. Members and payments are encrypted with your passphrase before they are saved, and you enter it each time you open the data.'),
       h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: change }, 'Change passphrase…')));
@@ -1490,6 +1518,10 @@
     }
 
     build();
+    if (state.readOnly) {
+      main.prepend(h('p', { class: 'notice' }, 'Read only: this token cannot save changes, so the settings are shown but locked.'));
+      main.querySelectorAll('input, select, textarea, button').forEach((el) => { el.disabled = true; });
+    }
   }
 
   // ---------------------------------------------------------------- go

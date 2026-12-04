@@ -199,6 +199,8 @@ th.sortable:hover { color: var(--text); }
 .github-setup summary { cursor: pointer; color: var(--accent); }
 .github-setup .fields { margin-top: .75rem; }
 
+body.readonly .write { display: none; }
+
 /* phones and narrow windows */
 .grid2 { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
 @media (max-width: 720px) {

@@ -63,6 +63,7 @@
       this.head = null; // commit we last loaded or saved
       this.tree = null; // that commit's tree
       this.known = {}; // file name -> text as of that commit
+      this.canWrite = null; // false when the token can only read; null until known
     }
 
     path(name) {
@@ -117,6 +118,9 @@
 
     /** Read the files at the branch's current commit. */
     async load() {
+      const repo = await this.api('GET', this.base);
+      if (!this.config.branch) this.config.branch = repo.default_branch;
+      this.canWrite = repo.permissions && typeof repo.permissions.push === 'boolean' ? repo.permissions.push : null;
       const head = await this.headCommit();
       const commit = await this.api('GET', `${this.base}/git/commits/${head}`);
       const raw = {};
@@ -148,16 +152,23 @@
     /** Commit the files that changed. Throws a GitHubError with .conflict set if the branch has moved on. */
     async save(files) {
       if (!this.head) throw new GitHubError('Open the data from GitHub before saving.', 0);
+      if (this.canWrite === false) throw new GitHubError('This token can only read the repository, so nothing can be saved.', 403);
       const changed = FILES.filter((f) => files[f] != null && files[f] !== this.known[f]);
       if (!changed.length) return;
       const latest = await this.headCommit();
       if (latest !== this.head) {
         throw new GitHubError('Someone else has saved changes to GitHub since you opened the data. Reload to get their changes.', 409, true);
       }
-      const tree = await this.api('POST', `${this.base}/git/trees`, {
-        base_tree: this.tree,
-        tree: changed.map((f) => ({ path: this.path(f), mode: '100644', type: 'blob', content: files[f] })),
-      });
+      let tree;
+      try {
+        tree = await this.api('POST', `${this.base}/git/trees`, {
+          base_tree: this.tree,
+          tree: changed.map((f) => ({ path: this.path(f), mode: '100644', type: 'blob', content: files[f] })),
+        });
+      } catch (e) {
+        if (e.status === 403) throw new GitHubError('This token can only read the repository, so nothing can be saved. Use a token with Contents: read and write.', 403);
+        throw e;
+      }
       const commit = await this.api('POST', `${this.base}/git/commits`, {
         message: `Update club data (${changed.map((f) => f.replace('.json', '')).join(', ')})`,
         tree: tree.sha,
