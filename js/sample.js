@@ -52,11 +52,11 @@
       payer: people[i][2][0] + ' ' + people[i][0], memberId: 'm_sample' + i,
       lines, method: 'BACS', confirmed: true, recordsUpdated: true,
     }, extra || {}));
-    pay(0, `${y0}-11-20`, { club: 2800, indoor: 3000 });
+    pay(0, `${y0}-11-20`, { club: 2800, indoor: 2200 });
     pay(1, `${y0}-12-02`, { club: 2800 }, { method: 'Cheque' });
-    pay(2, `${y0}-12-05`, { club: 2800, indoor: 3000, bmfa: 5100 });
-    pay(4, `${y0}-12-08`, { club: 2800, indoor: 1500 }, { notes: 'Rest of indoor to follow' });
-    pay(7, `${y0}-12-15`, { club: 2800, indoor: 3000, caa: 1179 });
+    pay(2, `${y0}-12-05`, { club: 2800, indoor: 2200, bmfa: 5100 });
+    pay(4, `${y0}-12-08`, { club: 2800, indoor: 1100 }, { notes: 'Rest of indoor to follow' });
+    pay(7, `${y0}-12-15`, { club: 2800, indoor: 2200, caa: 1179 });
     pay(9, `${y0}-12-15`, { club: 2800 }, { payer: 'P Ashworth', notes: 'For N Jarvis' });
     pay(11, `${y0}-12-30`, { club: 2800, mag: 1000 });
     pay(6, `${y0 + 1}-02-16`, { club: 2300 }, { notes: 'New member, joined February' });

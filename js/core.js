@@ -60,6 +60,14 @@
         // null means the full fee.
         indoorByMonth: [3000, 2600, 2100, 1700, 1500, 1500, 1500, 1500, 1500, 1200, 800, 300],
       },
+      {
+        fromYear: 2026,
+        club: { S: 2800, J: 0, H: 0 },
+        clubProRata: true,
+        indoor: 2200,
+        // The same per-session reduction as the "Indoor flyer" sheet, from £22.
+        indoorByMonth: [2200, 1900, 1600, 1300, 1100, 1100, 1100, 1100, 1100, 900, 600, 200],
+      },
     ],
     paymentMethods: ['BACS', 'Cheque', 'Cash'],
   };

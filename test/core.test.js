@@ -64,9 +64,17 @@ test('club sub is pro rata for new members; indoor follows the month table', () 
   // joins in May: 7 months -> 16.33 -> £16 (as in the spreadsheet)
   assert.equal(C.duesDue(Object.assign({}, base, { joined: '2026-05-10' }), 2025, settings).club, 1600);
   // the next year they pay in full
-  assert.deepEqual(C.duesDue(Object.assign({}, base, { joined: '2026-06-02' }), 2026, settings), { club: 2800, indoor: 3000 });
+  assert.deepEqual(C.duesDue(Object.assign({}, base, { joined: '2026-06-02' }), 2026, settings), { club: 2800, indoor: 2200 });
   assert.deepEqual(C.duesDue({ type: 'J', indoor: 'Free' }, 2025, settings), { club: 0, indoor: 0 });
   assert.deepEqual(C.duesDue({ type: 'H', indoor: 'N' }, 2025, settings), { club: 0, indoor: 0 });
+});
+
+test('default fees: indoor sub £30 in 2025/26, £22 from 2026/27; juniors pay no club sub', () => {
+  const m = { type: 'S', indoor: 'Y' };
+  assert.deepEqual(C.duesDue(m, 2025, settings), { club: 2800, indoor: 3000 });
+  assert.deepEqual(C.duesDue(m, 2026, settings), { club: 2800, indoor: 2200 });
+  assert.deepEqual(C.duesDue(Object.assign({}, m, { joined: '2027-02-10' }), 2026, settings), { club: 2300, indoor: 1900 });
+  assert.deepEqual(C.duesDue({ type: 'J', indoor: 'Y' }, 2026, settings), { club: 0, indoor: 2200 });
 });
 
 test('fee schedules apply from their year onwards', () => {
