@@ -73,6 +73,32 @@ async function sampleData(browser, url, errors) {
   const after = page.locator('tr.clickable', { has: page.locator('strong', { hasText: name }) });
   await after.locator('.badge.paid').waitFor();
   console.log(`ok  sample data: every tab loads; ${name} unpaid -> paid`);
+
+  // The theme button cycles Auto -> Light -> Dark and the page colours follow.
+  const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  await page.click('#theme');
+  await page.click('#theme');
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+  assert.notEqual(await bg(), 'rgb(245, 246, 248)', 'dark theme changes the background');
+  await page.click('#theme');
+  assert.equal(await page.locator('html').getAttribute('data-theme'), null);
+  console.log('ok  theme: Auto/Light/Dark toggle works');
+
+  // Tick two values in one filter, then add a second filter: both must apply.
+  const shown = async () => +(await page.locator('#main > div > p.muted.small, main p.muted.small').first().innerText()).match(/^(\d+) member/)[1];
+  const tick = async (title, value) => {
+    const box = page.locator('details.multi', { hasText: title });
+    if (!(await box.evaluate((d) => d.open))) await box.locator('summary').click();
+    await page.locator('details.multi[open] label', { hasText: new RegExp(`^\\s*${value}\\s*$`) }).locator('input').check();
+  };
+  const current = await shown();
+  await tick('Status', 'Left');
+  assert.ok((await shown()) >= current, 'ticking Left adds members');
+  await tick('Dues', 'Paid');
+  const paidCurrentAndLeft = await shown();
+  await tick('Dues', 'Unpaid');
+  assert.ok((await shown()) >= paidCurrentAndLeft, 'ticking Unpaid as well adds members');
+  console.log('ok  members: multi-select filters combine');
   await page.context().close();
 }
 

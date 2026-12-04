@@ -151,9 +151,13 @@ Importer behaviour worth knowing:
   through it.
 - **No `.xls` support.** The reader handles `.xlsx` (and CSV) only. Older
   `.xls` files must be saved as `.xlsx` first.
-- **Changing the member list replaces it.** Importing a membership workbook
-  again replaces all members, re-linking existing payments by BMFA number or
-  name. There is no merge or update mode.
+- **Re-importing the member list** offers *Update existing members* (the
+  default once members exist) or *Replace the whole list*. Update uses
+  `C.mergeMembers`: matches by BMFA number, then name; takes non-empty values
+  from the file; keeps members and fields the file lacks; lists every change
+  before you confirm. Ambiguous names are added as new and flagged. Replace
+  re-links payments by BMFA number or name. The merge UI is not yet covered by
+  `tools/e2e.js` (the logic is unit tested).
 - **Single user.** One person works on one data folder. If several committee
   members need it, the data folder could live in a shared drive, but two people
   saving at once would overwrite each other.
@@ -165,4 +169,4 @@ Importer behaviour worth knowing:
 
 1. Ask the user how the club counts new members (see above).
 2. Consider recording BMFA outgoings and a reconciliation report.
-3. Consider an "update members" import that merges rather than replaces.
+3. Add a merge re-import step to `tools/e2e.js`.

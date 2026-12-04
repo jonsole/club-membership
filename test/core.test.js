@@ -227,3 +227,47 @@ test('serialise and normaliseData round-trip', () => {
   assert.deepEqual(back, data);
   assert.throws(() => C.normaliseData({ members: { people: [] } }), /members/);
 });
+
+test('mergeMembers updates matches, adds new members and leaves the rest alone', () => {
+  const existing = [
+    { id: 'm1', surname: 'Ashworth', initials: 'P', firstName: 'Paul', status: 'current', type: 'S', bmfaNumber: '111', phone: '0111' },
+    { id: 'm2', surname: 'Baines', initials: 'R', firstName: 'Rita', status: 'current', type: 'S' },
+    { id: 'm3', surname: 'Carter', initials: 'T', firstName: 'Tom', status: 'current', type: 'S' },
+  ];
+  const incoming = [
+    { id: 'x1', surname: 'Ashworth', initials: 'P', firstName: 'Paul', status: 'current', type: 'S', bmfaNumber: '111', email: 'p@example.com' },
+    { id: 'x2', surname: 'Baines', initials: 'R', firstName: 'Rita', status: 'left', type: 'S' },
+    { id: 'x3', surname: 'Dodd', initials: 'A', firstName: 'Anna', status: 'current', type: 'J' },
+  ];
+  const res = C.mergeMembers(existing, incoming);
+  assert.equal(res.members.length, 4);
+  assert.equal(res.members[0].id, 'm1');
+  assert.equal(res.members[0].email, 'p@example.com');
+  assert.equal(res.members[0].phone, '0111'); // not in the import, kept
+  assert.equal(res.members[1].status, 'left');
+  assert.deepEqual(res.added.map((m) => m.surname), ['Dodd']);
+  assert.deepEqual(res.updated.map((m) => m.id), ['m1', 'm2']);
+  assert.deepEqual(res.notInImport.map((m) => m.id), ['m3']);
+  assert.deepEqual(res.changes.find((c) => c.field === 'status'), { member: 'Baines R', field: 'status', from: 'current', to: 'left' });
+  assert.equal(existing[1].status, 'current'); // input untouched
+});
+
+test('mergeMembers does not overwrite on an ambiguous name', () => {
+  const existing = [
+    { id: 'm1', surname: 'Smith', initials: 'J', firstName: 'John', status: 'current' },
+    { id: 'm2', surname: 'Smith', initials: 'J', firstName: 'Jane', status: 'current' },
+  ];
+  const res = C.mergeMembers(existing, [{ id: 'x', surname: 'Smith', initials: 'J', status: 'left' }]);
+  assert.equal(res.members.length, 3);
+  assert.equal(res.members[0].status, 'current');
+  assert.equal(res.ambiguous.length, 1);
+});
+
+test('bmfaState classifies a member by their BMFA expiry', () => {
+  const s = (bmfaExpires) => C.bmfaState({ bmfaExpires }, '2026-12-04', '2027-11-30');
+  assert.equal(s(undefined), 'none');
+  assert.equal(s('2026-12-03'), 'expired');
+  assert.equal(s('2026-12-04'), 'lapsing'); // expires today: still valid today
+  assert.equal(s('2027-03-31'), 'lapsing');
+  assert.equal(s('2027-11-30'), 'ok');
+});

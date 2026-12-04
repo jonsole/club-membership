@@ -555,6 +555,66 @@
     return index.get(k) || null;
   }
 
+  /**
+   * Where a member stands with the BMFA, from their recorded expiry date:
+   * 'none' (no expiry recorded), 'expired' (before today), 'lapsing' (expires
+   * before the end of the membership year) or 'ok'.
+   */
+  function bmfaState(m, today, yearEndISO) {
+    if (!m.bmfaExpires) return 'none';
+    if (m.bmfaExpires < today) return 'expired';
+    if (yearEndISO && m.bmfaExpires < yearEndISO) return 'lapsing';
+    return 'ok';
+  }
+
+  /**
+   * Merge an imported member list into the existing one without losing anything.
+   * Incoming members are matched to existing ones by BMFA number, then by name;
+   * a match keeps its id and takes every non-empty value from the import.
+   * Members not in the import are left alone. Ambiguous names are added as new
+   * members and reported, so nothing is silently overwritten.
+   * Returns { members, added, updated, changes, notInImport, ambiguous }, where
+   * changes lists { member, field, from, to } and nothing is mutated.
+   */
+  function mergeMembers(existing, incoming) {
+    const merged = existing.map((m) => Object.assign({}, m));
+    const byBmfa = new Map();
+    for (const m of merged) if (m.bmfaNumber) byBmfa.set(norm(m.bmfaNumber), byBmfa.has(norm(m.bmfaNumber)) ? null : m);
+    const index = memberIndex(merged);
+    const claimed = new Set();
+    const added = [], updated = [], changes = [], ambiguous = [];
+    for (const inc of incoming) {
+      let target = inc.bmfaNumber ? byBmfa.get(norm(inc.bmfaNumber)) : null;
+      if (!target && inc.surname) {
+        const name = `${inc.firstName || inc.initials || ''} ${inc.surname}`;
+        target = matchMember(name, index);
+        if (!target && index.has(norm(name.replace(/,/g, ' ')))) { // present but null: ambiguous
+          ambiguous.push(listName(inc));
+        }
+      }
+      if (target && claimed.has(target.id)) target = null;
+      if (!target) {
+        const m = Object.assign({}, inc);
+        merged.push(m);
+        added.push(m);
+        continue;
+      }
+      claimed.add(target.id);
+      let touched = false;
+      for (const f of Object.keys(inc)) {
+        if (f === 'id' || inc[f] == null || inc[f] === '') continue;
+        if (target[f] !== inc[f]) {
+          changes.push({ member: listName(target), field: f, from: target[f], to: inc[f] });
+          target[f] = inc[f];
+          touched = true;
+        }
+      }
+      if (touched) updated.push(target);
+    }
+    const notInImport = merged.filter((m) => !claimed.has(m.id) && !added.includes(m));
+    return { members: merged, added, updated, changes, notInImport, ambiguous };
+  }
+
   // ------------------------------------------------------------ data files
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -676,7 +736,7 @@
     membershipYearOf, yearRange, yearLabel, yearEnd, parseMembershipYear, currentMembershipYear,
     itemList, typeName, statusName, feeSchedule, monthsRemaining, joinedInYear, duesDue,
     paymentYear, paymentTotal, paymentsForYear, duesFor, yearReport, knownYears,
-    parseCSV, toCSV, memberIndex, matchMember,
+    parseCSV, toCSV, memberIndex, matchMember, bmfaState, mergeMembers,
     emptyData, normaliseData, serialise, membersCSV, paymentsCSV,
   };
 });

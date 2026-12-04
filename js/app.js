@@ -20,7 +20,8 @@
     saveTimer: null,
     lastSaved: null,
     saveError: null,
-    memberFilter: { q: '', status: 'current', type: '', dues: '', indoor: '' },
+    // Each list holds the values to show; an empty list means any.
+    memberFilter: { q: '', status: ['current'], type: [], dues: [], indoor: [], bmfa: [] },
     paymentFilter: { q: '', method: '', unlinked: false, unconfirmed: false },
     pendingImport: { members: null, payments: null },
   };
@@ -91,6 +92,32 @@
     return h('select', Object.assign({ onchange: (e) => onchange(e.target.value) }, props || {}),
       options.map(([v, l]) => option(v, l, value)));
   }
+
+  /**
+   * A dropdown of tick boxes. `selected` is an array that is edited in place;
+   * nothing ticked means "any". The label shows what is ticked.
+   */
+  function multiSelect(title, options, selected, onchange) {
+    const summary = h('summary', null);
+    const label = () => {
+      const names = options.filter(([v]) => selected.includes(v)).map(([, l]) => l);
+      summary.textContent = `${title}: ${names.length ? names.join(', ') : 'any'}`;
+    };
+    const menu = h('div', { class: 'multi-menu' }, options.map(([v, l]) => h('label', null,
+      h('input', { type: 'checkbox', checked: selected.includes(v), onchange: (e) => {
+        const i = selected.indexOf(v);
+        if (e.target.checked && i < 0) selected.push(v);
+        if (!e.target.checked && i >= 0) selected.splice(i, 1);
+        label();
+        onchange();
+      } }), ' ', l)));
+    label();
+    return h('details', { class: 'multi' }, summary, menu);
+  }
+
+  document.addEventListener('click', (e) => {
+    document.querySelectorAll('details.multi[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+  });
 
   function moneyInput(value, oninput, props) {
     return h('input', Object.assign({
@@ -212,6 +239,23 @@
       e.preventDefault();
       e.returnValue = '';
     }
+  });
+
+  // Colour theme: auto (follow the system) -> light -> dark. Remembered in this browser only.
+  const THEMES = [['auto', 'Theme: Auto'], ['light', 'Theme: Light'], ['dark', 'Theme: Dark']];
+  let theme = 'auto';
+  try { theme = localStorage.getItem('club-theme') || 'auto'; } catch (e) { /* storage blocked: stay on auto */ }
+  if (!THEMES.some(([k]) => k === theme)) theme = 'auto';
+  function applyTheme() {
+    if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', theme);
+    $('theme').textContent = THEMES.find(([k]) => k === theme)[1];
+  }
+  applyTheme();
+  $('theme').addEventListener('click', () => {
+    theme = THEMES[(THEMES.findIndex(([k]) => k === theme) + 1) % THEMES.length][0];
+    try { localStorage.setItem('club-theme', theme); } catch (e) { /* ignore */ }
+    applyTheme();
   });
 
   $('save-now').addEventListener('click', () => {
@@ -364,20 +408,25 @@
 
   // ------------------------------------------------------------- members
 
+  const anyOf = (list, v) => !list.length || list.includes(v);
+
   function filteredMembers() {
     const f = state.memberFilter;
     const q = C.norm(f.q);
+    const today = C.todayISO();
+    const end = C.yearEnd(state.year, st());
     const rows = [];
     for (const m of state.data.members) {
-      if (f.status && f.status !== 'all' && m.status !== f.status) continue;
-      if (f.type && m.type !== f.type) continue;
-      if (f.indoor && m.indoor !== f.indoor) continue;
+      if (!anyOf(f.status, m.status || 'current')) continue;
+      if (!anyOf(f.type, m.type || '')) continue;
+      if (!anyOf(f.indoor, m.indoor || '')) continue;
+      if (!anyOf(f.bmfa, C.bmfaState(m, today, end))) continue;
       if (q) {
         const hay = C.norm([m.surname, m.initials, m.firstName, m.email, m.phone, m.bmfaNumber, m.address, m.notes, m.parentName].join(' '));
         if (!q.split(' ').every((w) => hay.includes(w))) continue;
       }
       const dues = C.duesFor(m, state.data.payments, state.year, st());
-      if (f.dues === 'owing' ? !(dues.status === 'unpaid' || dues.status === 'part') : f.dues && dues.status !== f.dues) continue;
+      if (!anyOf(f.dues, dues.status)) continue;
       rows.push({ m, dues });
     }
     rows.sort((a, b) => C.compareMembers(a.m, b.m));
@@ -392,10 +441,11 @@
     const types = st().membershipTypes || [];
     main.append(h('div', { class: 'toolbar' },
       h('input', { type: 'search', placeholder: 'Search name, email, BMFA no., notes…', value: f.q, oninput: (e) => set('q')(e.target.value) }),
-      select([['all', 'All statuses'], ...C.MEMBER_STATUSES.map((s) => [s.key, s.name])], f.status, set('status')),
-      select([['', 'All types'], ...types.map((t) => [t.code, t.name])], f.type, set('type')),
-      select([['', 'Indoor: any'], ['Y', 'Indoor: Y'], ['N', 'Indoor: N'], ['Free', 'Indoor: Free']], f.indoor, set('indoor')),
-      select([['', 'Dues: any'], ['owing', 'Owing (unpaid or part)'], ['paid', 'Paid'], ['part', 'Part paid'], ['unpaid', 'Unpaid'], ['nofee', 'No fee']], f.dues, set('dues')),
+      multiSelect('Status', C.MEMBER_STATUSES.map((s) => [s.key, s.name]), f.status, refresh),
+      multiSelect('Type', types.map((t) => [t.code, t.name]), f.type, refresh),
+      multiSelect('Indoor', [['Y', 'Y'], ['N', 'N'], ['Free', 'Free']], f.indoor, refresh),
+      multiSelect('Dues', [['paid', 'Paid'], ['part', 'Part paid'], ['unpaid', 'Unpaid'], ['nofee', 'No fee']], f.dues, refresh),
+      multiSelect('BMFA', [['expired', 'Expired'], ['lapsing', 'Expires this year'], ['none', 'No expiry recorded'], ['ok', 'Up to date']], f.bmfa, refresh),
       h('span', { class: 'grow' }),
       h('button', { class: 'btn', onclick: () => copyText(emailsOf(filteredMembers().map((r) => r.m)), 'email addresses of the members shown') }, 'Copy emails'),
       h('button', { class: 'btn', onclick: () => exportCSV(`members-${safeName(yearText(state.year))}.csv`, C.membersCSV(filteredMembers().map((r) => r.m), state.data, state.year)) }, 'Export CSV'),
@@ -939,14 +989,34 @@
       byType[k][m.type || '?'] = (byType[k][m.type || '?'] || 0) + 1;
     }
     const existing = state.data.members.length;
-    const apply = () => {
-      const result = replaceMembers(res.members);
+    const mode = existing ? (res.mode || 'merge') : 'replace';
+    const merge = mode === 'merge' ? C.mergeMembers(state.data.members, res.members) : null;
+    const finish = (msg) => {
       state.pendingImport.members = null;
       changed();
       state.view = 'members';
       render();
-      toast(`Imported ${res.members.length} members.` + (result.relinked || result.lost ? ` Payments re-linked: ${result.relinked}; now unlinked: ${result.lost}.` : ''));
+      toast(msg);
     };
+    const apply = () => {
+      if (merge) {
+        state.data.members = merge.members;
+        finish(`Merged: ${merge.added.length} added, ${merge.updated.length} updated.`);
+        return;
+      }
+      const result = replaceMembers(res.members);
+      finish(`Imported ${res.members.length} members.` + (result.relinked || result.lost ? ` Payments re-linked: ${result.relinked}; now unlinked: ${result.lost}.` : ''));
+    };
+    const modeChoice = existing ? h('div', { class: 'toolbar' },
+      h('label', null, h('input', { type: 'radio', name: 'import-mode', checked: mode === 'merge', onchange: () => { res.mode = 'merge'; render(); } }), ' Update existing members (keeps what is not in the file)'),
+      h('label', null, h('input', { type: 'radio', name: 'import-mode', checked: mode === 'replace', onchange: () => { res.mode = 'replace'; render(); } }), ' Replace the whole list')) : null;
+    const fieldLabel = (f) => f.replace(/([A-Z])/g, ' $1').toLowerCase();
+    const mergeSummary = merge ? h('div', null,
+      h('p', null, `${merge.added.length} new, ${merge.updated.length} changed, ${merge.members.length - merge.added.length - merge.updated.length - merge.notInImport.length} unchanged, ${merge.notInImport.length} not in the file (kept).`),
+      listBox('Changes:', merge.changes.map((c) => `${c.member}: ${fieldLabel(c.field)} ${c.from ? `${c.from} → ` : 'set to '}${c.to}`), 40),
+      listBox('New members:', merge.added.map((m) => C.listName(m))),
+      listBox('In the app but not in the file (left as they are):', merge.notInImport.map((m) => C.listName(m))),
+      listBox('Names matching more than one member, added as new. Check for duplicates:', merge.ambiguous)) : null;
     return h('div', null,
       h('h3', { style: 'margin-top:1rem' }, `Ready to import from ${res.file}`),
       simpleTable([['Sheet'], ['Imported as'], ['Members', 1]],
@@ -954,9 +1024,11 @@
       res.skipped.length ? h('p', { class: 'muted small' }, 'Skipped sheets: ' + res.skipped.join(', ')) : null,
       h('p', null, Object.entries(byType).map(([k, v]) => `${k}: ` + Object.entries(v).map(([t, n]) => `${n} ${C.typeName(t, st()) || t}`).join(', ')).join(' · ')),
       listBox('Please check:', res.warnings),
-      existing ? h('p', { class: 'notice' }, `This replaces the ${existing} members already here. Existing payments are re-linked to the new records by BMFA number or name.`) : null,
+      modeChoice,
+      mergeSummary,
+      existing && !merge ? h('p', { class: 'notice' }, `This replaces the ${existing} members already here. Existing payments are re-linked to the new records by BMFA number or name.`) : null,
       h('div', { class: 'toolbar' },
-        h('button', { class: 'btn primary', onclick: apply }, `Import ${res.members.length} members`),
+        h('button', { class: 'btn primary', onclick: apply }, merge ? 'Merge into members' : `Import ${res.members.length} members`),
         h('button', { class: 'btn', onclick: () => { state.pendingImport.members = null; render(); } }, 'Cancel')));
   }
 
