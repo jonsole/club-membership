@@ -1,6 +1,6 @@
 # Club Membership
 
-Browser app for a model flying club's members and payments. Plain JavaScript, no build step, no dependencies. Read `README.md` first.
+Browser app for a model flying club's members and payments. Plain JavaScript, no build step, no dependencies. Read `README.md` first, then `docs/HANDOFF.md` for the current state, club rules and open questions.
 
 - Run: open `index.html` in Chrome/Edge, or `python3 -m http.server`.
 - Tests: `npm test` (`node --test`). `js/core.js`, `js/importer.js` and `js/xlsx.js` are DOM-free and unit tested; keep logic there and UI in `js/app.js`.
