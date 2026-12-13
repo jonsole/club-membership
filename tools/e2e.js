@@ -301,6 +301,16 @@ async function passphraseAndReadOnly(browser, url, errors) {
   await page2.click('#tabs button[data-view="settings"]');
   assert.equal(await page2.getByRole('button', { name: 'Change passphrase…' }).count(), 0, 'no passphrase change');
   assert.equal(await page2.getByRole('button', { name: 'Save settings' }).isDisabled(), true, 'settings locked');
+  const got = [];
+  page2.on('download', async (d) => { const f = await d.path(); got.push([d.suggestedFilename(), require('fs').readFileSync(f, 'utf8')]); });
+  page2.once('dialog', (d) => d.accept());
+  await page2.getByRole('button', { name: 'Export unencrypted JSON…' }).click();
+  await page2.waitForFunction(() => /Downloaded 3/.test(document.getElementById('toast').textContent));
+  await page2.waitForTimeout(300);
+  assert.deepEqual(got.map((g) => g[0]).sort(), ['members.json', 'payments.json', 'settings.json'], 'three files downloaded');
+  const exported = JSON.parse(got.find((g) => g[0] === 'members.json')[1]);
+  assert.equal(exported.members[0].surname, 'Readable', 'members.json is plain, readable JSON');
+  assert.ok(!exported.encrypted, 'not encrypted');
   assert.equal(ro.head().files.get('members.json'), before, 'nothing was written');
   console.log('ok  github: a read-only token opens the data with editing switched off');
   await page2.context().close();

@@ -48,6 +48,7 @@ GitHub repository*, enter `owner/name` and paste an access token.
   mode, where you can browse, filter and export but not add, edit, import or
   change the passphrase. Good for a phone or a committee member who only looks
   things up. (The passphrase is still needed to open the data.)
+- **Settings → Export data** downloads an unencrypted copy as three JSON files (members, payments, settings), for backups or to open from files. It works in read-only mode too. Keep those files safe: they are readable by anyone.
 - The token is kept in this browser only. On a shared computer use
   **Forget token**.
 - Changes save about 5 seconds after you stop editing (or click **Save now**).

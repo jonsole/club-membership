@@ -1411,6 +1411,22 @@
       h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: change }, 'Change passphrase…')));
   }
 
+  /** Download the three data files as plain, readable JSON (the same files "Open files" reads). */
+  function exportPlainPanel() {
+    const go = async () => {
+      if (!confirm('This downloads members.json, payments.json and settings.json WITHOUT encryption. They hold members\u2019 personal details in readable form, so keep them somewhere safe and delete them when you no longer need them. Download them?')) return;
+      const files = C.serialise(state.data);
+      for (const name of Object.keys(files)) {
+        S.download(name, files[name], 'application/json');
+        await new Promise((r) => setTimeout(r, 300)); // browsers drop rapid back-to-back downloads
+      }
+      toast('Downloaded 3 unencrypted files.');
+    };
+    return h('div', { class: 'panel' }, h('h3', null, 'Export data'),
+      h('p', null, 'Download an unencrypted copy of the data as three JSON files, for a backup or to open in the app from files. Anyone who gets these files can read them, so store them securely.'),
+      h('div', { class: 'toolbar' }, h('button', { class: 'btn keep', onclick: go }, 'Export unencrypted JSON…')));
+  }
+
   function renderSettings() {
     const draft = JSON.parse(JSON.stringify(st()));
     const err = h('div');
@@ -1427,6 +1443,7 @@
             h('textarea', { rows: 3, value: (draft.paymentMethods || []).join('\n'), oninput: (e) => { draft.paymentMethods = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean); } })))));
 
       main.append(encryptionPanel(rerender));
+      main.append(exportPlainPanel());
 
       // Membership types
       main.append(h('div', { class: 'panel' }, h('h3', null, 'Membership types'),
@@ -1520,7 +1537,7 @@
     build();
     if (state.readOnly) {
       main.prepend(h('p', { class: 'notice' }, 'Read only: this token cannot save changes, so the settings are shown but locked.'));
-      main.querySelectorAll('input, select, textarea, button').forEach((el) => { el.disabled = true; });
+      main.querySelectorAll('input, select, textarea, button:not(.keep)').forEach((el) => { el.disabled = true; });
     }
   }
 
