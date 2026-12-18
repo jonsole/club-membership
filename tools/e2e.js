@@ -266,7 +266,8 @@ async function encryptedRepo(extra) {
 async function passphraseAndReadOnly(browser, url, errors) {
   // Changing the passphrase re-encrypts the files with the new one.
   const gh = await encryptedRepo();
-  const page = await newPage(browser, url, errors, false, routeGitHub(gh));
+  const pageErrors = []; // the refused branch update below is logged by the browser
+  const page = await newPage(browser, url, pageErrors, false, routeGitHub(gh));
   await connectGitHub(page);
   await unlockWith(page, PASS);
   await page.locator('tr.clickable', { has: page.locator('strong', { hasText: 'Readable' }) }).waitFor();
@@ -280,6 +281,24 @@ async function passphraseAndReadOnly(browser, url, errors) {
   const c2 = await Cryptor.forEnvelope('a different passphrase', env);
   assert.equal(JSON.parse(await c2.open('members.json', env)).members[0].surname, 'Readable');
   console.log('ok  github: changing the passphrase re-encrypts the data');
+
+  // If the branch has moved, Retry save writes this version over it, with no reload.
+  gh.externalCommit({ 'README.md': 'changed elsewhere' });
+  await page.click('#tabs button[data-view="members"]');
+  await page.locator('tr.clickable').first().click();
+  await page.getByRole('button', { name: 'Record a payment' }).click();
+  await page.getByRole('button', { name: 'Fill in subs owed' }).click();
+  await page.getByRole('button', { name: 'Record payment' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save now' }).click();
+  await page.getByRole('button', { name: 'Reload from GitHub' }).waitFor();
+  await page.getByRole('button', { name: 'Retry save' }).click();
+  await page.waitForFunction(() => /^Saved to club\/data/.test(document.getElementById('save-status').textContent));
+  const penv = JSON.parse(gh.head().files.get('payments.json'));
+  const pc = await Cryptor.forEnvelope('a different passphrase', penv);
+  assert.equal(JSON.parse(await pc.open('payments.json', penv)).payments.length, 1, 'the payment was saved after Retry save');
+  console.log('ok  github: Retry save writes our changes over a moved branch without reloading');
+  assert.deepEqual(pageErrors.filter((e) => !/status of 422/.test(e)), [], 'no unexpected page errors');
   await page.context().close();
 
   // A read-only token opens the data but cannot change it.

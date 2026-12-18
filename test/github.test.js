@@ -149,3 +149,13 @@ test('a branch that really moved is still a conflict after retrying', async () =
   gh.externalCommit({ 'members.json': '{"members":["theirs"]}\n' });
   await assert.rejects(store.save({ 'members.json': '{"members":[1]}\n' }), (e) => e.conflict === true && /Someone else/.test(e.message));
 });
+
+test('takeOver lets a save go through after the branch moved, replacing what is there', async () => {
+  const { gh, store } = setup();
+  await store.load();
+  gh.externalCommit({ 'members.json': '{"members":["theirs"]}\n' });
+  await assert.rejects(store.save({ 'members.json': '{"members":[1]}\n' }), (e) => e.conflict);
+  await store.takeOver();
+  await store.save({ 'members.json': '{"members":[1]}\n' });
+  assert.equal(gh.head().files.get('members.json'), '{"members":[1]}\n');
+});

@@ -158,6 +158,15 @@
       return run;
     }
 
+    /** Carry on from whatever the branch holds now and write every file as it is here, replacing what is on GitHub. */
+    async takeOver() {
+      const head = await this.headCommit();
+      const commit = await this.api('GET', `${this.base}/git/commits/${head}`);
+      this.head = head;
+      this.tree = commit.tree.sha;
+      this.known = {};
+    }
+
     /** True if the branch now holds commits that ours does not (someone else saved), not merely a lagging answer from GitHub. */
     async branchMoved() {
       let latest;

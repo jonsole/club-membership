@@ -263,6 +263,7 @@
     if (!state.store) return;
     el.className = 'save-status';
     const kind = state.store.kind;
+    $('reload-github').hidden = !(state.saveConflict && !state.readOnly);
     if (state.readOnly) {
       btn.hidden = true;
       el.textContent = 'Read only: ' + state.store.name;
@@ -277,8 +278,7 @@
     if (state.saveError) {
       el.textContent = 'Not saved: ' + state.saveError;
       el.classList.add('error');
-      if (state.saveConflict) btn.textContent = 'Reload from GitHub';
-      else if (kind !== 'files') btn.textContent = 'Retry save';
+      if (kind !== 'files') btn.textContent = 'Retry save';
       return;
     }
     if (state.saving) el.textContent = 'Saving…';
@@ -317,11 +317,16 @@
     applyTheme();
   });
 
-  $('save-now').addEventListener('click', () => {
-    if (state.saveConflict) { reloadFromGitHub(); return; }
+  $('save-now').addEventListener('click', async () => {
+    if (state.saveConflict) {
+      // The branch has moved on (a stale answer from GitHub, or another device): save this version over it.
+      try { await state.store.takeOver(); } catch (e) { state.saveError = e.message; updateSaveStatus(); return; }
+      state.saveConflict = false;
+    }
     if (state.store.kind !== 'files') state.saveError = null;
     saveNow();
   });
+  $('reload-github').addEventListener('click', reloadFromGitHub);
 
   $('close-data').addEventListener('click', () => {
     const kind = state.store && state.store.kind;
