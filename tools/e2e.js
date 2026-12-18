@@ -225,9 +225,9 @@ async function githubMode(browser, url, errors) {
   await page.getByRole('button', { name: 'Reload from GitHub' }).click();
   await page.locator('tr.clickable', { has: page.locator('strong', { hasText: 'Zed' }) }).waitFor();
   console.log('ok  github: a save after someone else saved is refused, then reload shows their data');
-  const unexpected = ghErrors.filter((e) => !/status of 404/.test(e));
+  const unexpected = ghErrors.filter((e) => !/status of (404|422)/.test(e));
   assert.deepEqual(unexpected, [], 'no unexpected page errors in GitHub mode');
-  assert.equal(ghErrors.length - unexpected.length, 3, 'only the three expected 404s');
+  assert.equal(ghErrors.length - unexpected.length, 4, 'only the three expected 404s and the refused branch update');
   await page.context().close();
 
   // A repository that already holds plain data is converted: passphrase first, then saved encrypted.

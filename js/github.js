@@ -155,10 +155,6 @@
       if (this.canWrite === false) throw new GitHubError('This token can only read the repository, so nothing can be saved.', 403);
       const changed = FILES.filter((f) => files[f] != null && files[f] !== this.known[f]);
       if (!changed.length) return;
-      const latest = await this.headCommit();
-      if (latest !== this.head) {
-        throw new GitHubError('Someone else has saved changes to GitHub since you opened the data. Reload to get their changes.', 409, true);
-      }
       let tree;
       try {
         tree = await this.api('POST', `${this.base}/git/trees`, {
@@ -177,7 +173,12 @@
       try {
         await this.api('PATCH', `${this.base}/git/refs/heads/${encodeURIComponent(await this.branch())}`, { sha: commit.sha, force: false });
       } catch (e) {
-        if (e.conflict) throw new GitHubError('Someone else has saved changes to GitHub since you opened the data. Reload to get their changes.', 409, true);
+        // GitHub refuses a non-forced update that is not a fast-forward, which is how a branch that has moved on shows up.
+        // Check before blaming someone else: other refusals keep GitHub's own message.
+        if (e.conflict && (await this.headCommit().catch(() => this.head)) !== this.head) {
+          throw new GitHubError('Someone else has saved changes to GitHub since you opened the data. Reload to get their changes.', 409, true);
+        }
+        if (e.conflict) throw new GitHubError(`GitHub would not update the branch: ${e.message}`, e.status);
         throw e;
       }
       this.head = commit.sha;

@@ -97,3 +97,25 @@ test('a token that can write is reported as such', async () => {
   await store.load();
   assert.equal(store.canWrite, true);
 });
+
+test('a lagging branch lookup does not make our own next save look like a conflict', async () => {
+  const { gh, store } = setup();
+  await store.load();
+  await store.save({ 'members.json': '{"members":[1]}\n' });
+  gh.staleRefs(5);
+  await store.save({ 'members.json': '{"members":[1,2]}\n' });
+  assert.equal(gh.head().files.get('members.json'), '{"members":[1,2]}\n');
+});
+
+test('a refused branch update that is not a moved branch keeps the real reason', async () => {
+  const { gh, store } = setup();
+  await store.load();
+  const handle = gh.handle;
+  const fetch = async (url, init) => (init && init.method === 'PATCH'
+    ? { ok: false, status: 422, json: async () => ({ message: 'Required status check is expected' }) }
+    : gh.fetch(url, init));
+  const s2 = new GitHubStore(cfg, { fetch });
+  await s2.load();
+  await assert.rejects(s2.save({ 'members.json': '{"members":[9]}\n' }), (e) => !e.conflict && /Required status check/.test(e.message));
+  void handle;
+});

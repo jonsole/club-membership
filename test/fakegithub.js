@@ -26,6 +26,7 @@ function fakeGitHub(opts) {
   }
   if (!opts.empty) headSha = addCommit(new Map(Object.entries(opts.files || {})), null, 'Initial commit').sha;
 
+  let staleRefReads = 0;
   const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
   const base = `/repos/${owner}/${repo}`;
 
@@ -40,6 +41,7 @@ function fakeGitHub(opts) {
     if (method === 'GET' && path === base) return { status: 200, json: { default_branch: branch, permissions: { pull: true, push: !opts.readOnly } } };
     if (opts.readOnly && method !== 'GET') return { status: 403, json: { message: 'Resource not accessible by personal access token' } };
     if (method === 'GET' && path === `${base}/git/ref/heads/${branch}`) {
+      if (staleRefReads > 0 && commits.get(headSha).parent) { staleRefReads--; return { status: 200, json: { object: { sha: commits.get(headSha).parent } } }; }
       return headSha ? { status: 200, json: { object: { sha: headSha } } } : { status: 404, json: { message: 'Not Found' } };
     }
     let m = path.match(new RegExp(`^${base}/git/commits/(\\w+)$`));
@@ -78,6 +80,8 @@ function fakeGitHub(opts) {
     commits,
     handle,
     head: () => commits.get(headSha),
+    /** The next branch lookups answer with the previous commit, as a lagging GitHub replica might. */
+    staleRefs(n) { staleRefReads = n; },
     /** Someone else commits to the repo behind the app's back. */
     externalCommit(changes, message) {
       const files = new Map(commits.get(headSha).files);
