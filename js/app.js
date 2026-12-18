@@ -227,7 +227,7 @@
     }
     state.saving = false;
     updateSaveStatus();
-    if (isDirty() && autosaveDelay() != null && !state.saveError) state.saveTimer = setTimeout(saveNow, autosaveDelay());
+    if (isDirty() && autosaveDelay() != null && !state.saveError) { clearTimeout(state.saveTimer); state.saveTimer = setTimeout(saveNow, autosaveDelay()); }
   }
 
   /** The files as they will be written: members and payments encrypted when encryption is on. */

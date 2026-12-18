@@ -114,8 +114,38 @@ test('a refused branch update that is not a moved branch keeps the real reason',
   const fetch = async (url, init) => (init && init.method === 'PATCH'
     ? { ok: false, status: 422, json: async () => ({ message: 'Required status check is expected' }) }
     : gh.fetch(url, init));
-  const s2 = new GitHubStore(cfg, { fetch });
+  const s2 = new GitHubStore(cfg, { fetch, retryDelay: 0 });
   await s2.load();
   await assert.rejects(s2.save({ 'members.json': '{"members":[9]}\n' }), (e) => !e.conflict && /Required status check/.test(e.message));
   void handle;
+});
+
+test('a refusal while GitHub catches up is retried, not reported as someone else saving', async () => {
+  const { gh } = setup();
+  const store = new GitHubStore(cfg, { fetch: gh.fetch, retryDelay: 0 });
+  await store.load();
+  await store.save({ 'members.json': '{"members":[1]}\n' });
+  gh.refuseUpdates(2);
+  await store.save({ 'members.json': '{"members":[1,2]}\n' });
+  assert.equal(gh.head().files.get('members.json'), '{"members":[1,2]}\n');
+});
+
+test('two saves started together both land, one after the other', async () => {
+  const { gh } = setup();
+  const store = new GitHubStore(cfg, { fetch: gh.fetch, retryDelay: 0 });
+  await store.load();
+  await Promise.all([
+    store.save({ 'members.json': '{"members":[1]}\n' }),
+    store.save({ 'payments.json': '{"payments":[1]}\n' }),
+  ]);
+  assert.equal(gh.head().files.get('members.json'), '{"members":[1]}\n');
+  assert.equal(gh.head().files.get('payments.json'), '{"payments":[1]}\n');
+});
+
+test('a branch that really moved is still a conflict after retrying', async () => {
+  const { gh } = setup();
+  const store = new GitHubStore(cfg, { fetch: gh.fetch, retryDelay: 0 });
+  await store.load();
+  gh.externalCommit({ 'members.json': '{"members":["theirs"]}\n' });
+  await assert.rejects(store.save({ 'members.json': '{"members":[1]}\n' }), (e) => e.conflict === true && /Someone else/.test(e.message));
 });

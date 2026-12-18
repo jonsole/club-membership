@@ -27,6 +27,7 @@ function fakeGitHub(opts) {
   if (!opts.empty) headSha = addCommit(new Map(Object.entries(opts.files || {})), null, 'Initial commit').sha;
 
   let staleRefReads = 0;
+  let refusePatches = 0;
   const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
   const base = `/repos/${owner}/${repo}`;
 
@@ -68,7 +69,14 @@ function fakeGitHub(opts) {
       commits.set(c.sha, c);
       return { status: 201, json: { sha: c.sha, tree: { sha: c.tree } } };
     }
+    m = path.match(new RegExp(`^${base}/compare/(\\w+)\\.\\.\\.(\\w+)$`));
+    if (method === 'GET' && m) {
+      const ancestor = (a, b) => { for (let c = commits.get(b); c; c = commits.get(c.parent)) if (c.sha === a) return true; return false; };
+      const status = m[1] === m[2] ? 'identical' : ancestor(m[1], m[2]) ? 'ahead' : ancestor(m[2], m[1]) ? 'behind' : 'diverged';
+      return { status: 200, json: { status } };
+    }
     if (method === 'PATCH' && path === `${base}/git/refs/heads/${branch}`) {
+      if (refusePatches > 0) { refusePatches--; return { status: 422, json: { message: 'Update is not a fast forward' } }; }
       if (commits.get(body.sha).parent !== headSha) return { status: 422, json: { message: 'Update is not a fast forward' } };
       headSha = body.sha;
       return { status: 200, json: { object: { sha: headSha } } };
@@ -82,6 +90,8 @@ function fakeGitHub(opts) {
     head: () => commits.get(headSha),
     /** The next branch lookups answer with the previous commit, as a lagging GitHub replica might. */
     staleRefs(n) { staleRefReads = n; },
+    /** The next n branch updates are refused although the branch has not moved, as when GitHub is still catching up. */
+    refuseUpdates(n) { refusePatches = n; },
     /** Someone else commits to the repo behind the app's back. */
     externalCommit(changes, message) {
       const files = new Map(commits.get(headSha).files);
